@@ -589,7 +589,9 @@
     /* lavoro */
     .gp-worktitle{font-size:19px}
     .gp-worktools .gp-select{max-width:130px}
-    .gp-workbar{margin-bottom:12px}
+    .gp-workbar{margin-bottom:12px;flex-wrap:wrap}
+    .gp-workbar .gp-zoom{margin-left:0;width:100%;justify-content:center}
+    .gp-workbar .gp-zoom input[type=range]{flex:1;max-width:220px}
     .gp-worksub{display:block}
 
     /* priorità */
@@ -697,7 +699,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.3.3";
+const APP_VERSION="2.3.4";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
