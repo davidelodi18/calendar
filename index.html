@@ -676,6 +676,7 @@
   .gp-durchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .gp-icon.on{background:#3A2E26;color:#fff;border-color:#3A2E26}
   @media (max-width:680px){ .gp-calrow > .gp-tray{display:none} .gp-icon.show-sm{display:grid} }
+  .gp-offline{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:999;background:#3A2E26;color:#FFF8EC;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.18);white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
   /* blocco con PIN / Face ID */
   .gp-lock{position:fixed;inset:0;z-index:10000;background:#F4EEE3;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
   .gp-lock-box{width:100%;max-width:330px;text-align:center}
@@ -715,17 +716,34 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
+// Offline: i dati restano salvati sul dispositivo e le modifiche fatte senza rete partono quando torna la connessione.
+try{db.enablePersistence({synchronizeTabs:true}).catch((e)=>console.warn("Offline non disponibile",e&&e.code));}catch(e){}
+// Senza rete Firestore non conferma le scritture finché non torna online: non lascio l'app in attesa.
+(function(){
+  const F=firebase.firestore;
+  const quick=(p,val)=>Promise.race([p,new Promise((r)=>setTimeout(()=>r(val),navigator.onLine?5000:0))]);
+  const wrap=(proto,name)=>{const orig=proto[name];if(!orig)return;proto[name]=function(...a){const p=orig.apply(this,a);p.catch((e)=>console.warn("Scrittura",name,e&&e.code));return quick(p);};};
+  wrap(F.DocumentReference.prototype,"set");wrap(F.DocumentReference.prototype,"update");wrap(F.DocumentReference.prototype,"delete");
+  wrap(F.WriteBatch.prototype,"commit");
+  F.CollectionReference.prototype.add=function(data){const ref=this.doc();return ref.set(data).then(()=>ref);};
+})();
 
 const { useState, useEffect, useRef, useMemo, useCallback } = React;
 
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.4.0";
+const APP_VERSION="2.5.0";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
 function reloadToVersion(v){location.replace(location.pathname+"?v="+encodeURIComponent(v||APP_VERSION)+"&t="+Date.now());}
+function OfflinePill(){
+  const [off,setOff]=useState(!navigator.onLine);
+  useEffect(()=>{const a=()=>setOff(false),b=()=>setOff(true);window.addEventListener("online",a);window.addEventListener("offline",b);return ()=>{window.removeEventListener("online",a);window.removeEventListener("offline",b);};},[]);
+  if(!off)return null;
+  return <div className="gp-offline">Sei offline · le modifiche si salvano quando torna la rete</div>;
+}
 function UpdateWatcher(){
   const [newVer,setNewVer]=useState(null);
   const [later,setLater]=useState(null);
@@ -1320,6 +1338,7 @@ function Scheduler({user}){
       </header>
 
       <UpdateWatcher/>
+      <OfflinePill/>
       {locked&&lockCfg()&&<LockScreen cfg={lockCfg()} onUnlock={()=>setLocked(false)} onPassword={()=>{lockSet(null);setLocked(false);auth.signOut();}}/>}
       <main className="gp-wrap" ref={wrapRef}>
         {(view==="day"||view==="week") && <>
