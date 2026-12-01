@@ -430,6 +430,9 @@
   .gp-plgroup{margin:0 0 18px}
   .gp-plgroup-h{display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:11px;font-size:12px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;margin-bottom:10px}
   .gp-plgroup-h .n{margin-left:auto;font-weight:800;opacity:.75;letter-spacing:0}
+  .gp-plgroup-h{cursor:pointer;user-select:none;-webkit-user-select:none}
+  .gp-plgroup-h .chev{display:flex;margin-left:-3px;opacity:.8}
+  .gp-plgroup.closed .gp-plgroup-h{margin-bottom:0}
   .gp-plgroup-h .gdot{width:10px;height:10px;border-radius:50%}
   .gp-plgroup.g-alta .gp-plgroup-h{background:#FBEDE7;color:#B4462F}
   .gp-plgroup.g-media .gp-plgroup-h{background:#FDF3DD;color:#9A6B1E}
@@ -758,7 +761,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.6.0";
+const APP_VERSION="2.6.1";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -2011,6 +2014,9 @@ function Masonry({items,dropAt=null,dropEl=null,zone,minW=320,gap=12}){
 }
 
 function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}){
+  // gruppi di priorità chiusi (vale per questo dispositivo)
+  const [foldG,setFoldG]=useState(()=>{try{return JSON.parse(lsGet("gp_pl_foldg")||"[]");}catch(e){return [];}});
+  const toggleG=(k)=>setFoldG((f)=>{const n=f.includes(k)?f.filter((x)=>x!==k):[...f,k];lsSet("gp_pl_foldg",JSON.stringify(n));return n;});
   const [showDone,setShowDone]=useState(false);
   const [drag,setDrag]=useState(null);
   const [over,setOver]=useState(null);
@@ -2118,10 +2124,12 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
           const list=groups[G.key];
           if(list.length===0&&!drag)return null;
           const isOver=!!drag&&over&&over.group===G.key;
+          const closed=foldG.includes(G.key)&&list.length>0;
           return (
-            <div key={G.key} className={`gp-plgroup g-${G.key} ${isOver?"is-over":""}`}>
-              <div className="gp-plgroup-h"><span className="gdot" style={{background:G.dot}}/>{G.name}<span className="n">{list.length}</span></div>
-              {list.length===0
+            <div key={G.key} className={`gp-plgroup g-${G.key} ${isOver?"is-over":""} ${closed?"closed":""}`}>
+              <div className="gp-plgroup-h" data-plzone={G.key} onClick={()=>toggleG(G.key)} title={closed?"Apri il gruppo":"Chiudi il gruppo"}><span className="chev"><Icon name={closed?"right":"down"} size={14}/></span><span className="gdot" style={{background:G.dot}}/>{G.name}<span className="n">{list.length}</span></div>
+              {closed ? (isOver?<div className="gp-plgrid" data-plzone={G.key} style={{marginTop:10}}><div className="gp-pldrop" style={{flex:1}}/></div>:null)
+              : list.length===0
                 ? <div className="gp-plgrid" data-plzone={G.key}>{isOver?<div className="gp-pldrop" style={{flex:1}}/>:<div className="gp-pldropzone" style={{flex:1}} data-plzone={G.key}>Trascina qui</div>}</div>
                 : <Masonry zone={G.key} items={list.map((ev,i)=>({key:ev.id,node:card(ev,G.key,i)}))}
                     dropAt={isOver?over.index:null} dropEl={<div className="gp-pldrop"/>}/>}
