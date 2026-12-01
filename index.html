@@ -416,7 +416,8 @@
   /* PLANNER a schede */
   .gp-plsum{display:flex;align-items:center;gap:8px;font-size:13px;color:#8A7A6D;font-weight:600;margin:2px 2px 14px}
   .gp-plsum b{color:#3A2E26}.gp-plsum .sep{opacity:.5}.gp-plsum .late b{color:#B4462F}
-  .gp-plgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:12px;align-items:start}
+  .gp-plgrid{display:flex;gap:12px;align-items:flex-start}
+  .gp-plcol{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:12px}
   .gp-plcard{min-width:0}
   .gp-plcard{background:#FFFDF8;border:1px solid #EAD9C4;border-left:5px solid #C9B9A4;border-radius:14px;padding:12px 13px;box-shadow:0 2px 10px rgba(90,74,61,.05)}
   /* colori per priorità */
@@ -493,7 +494,7 @@
   .gp-plonly{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;letter-spacing:.3px;color:#7B6A9A;background:#EDE8F5;border-radius:7px;padding:3px 7px}
   .gp-warn{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:12px;font-weight:600;color:#9A6B1E;background:#FBEFD3;border:1px solid #EAD3A0;border-radius:9px;padding:8px 10px}
   @media (max-width:680px){
-    .gp-plgrid{grid-template-columns:minmax(0,1fr)}
+    .gp-plgrid{gap:10px}
     .gp-plsubdel{opacity:1}
   }
 
@@ -733,7 +734,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.5.0";
+const APP_VERSION="2.5.1";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1751,6 +1752,60 @@ const PL_GROUPS=[
 const prioKey=(ev)=>["alta","media","bassa"].includes(ev.prio)?ev.prio:"none";
 const plOrderOf=(ev)=>Number.isFinite(ev.plOrder)?ev.plOrder:1e9;
 
+/* Riquadri del Planner a "muro": ogni riquadro va nella colonna più corta,
+   così quelli piccoli non lasciano spazi vuoti sotto e i successivi salgono. */
+function Masonry({items,dropAt=null,dropEl=null,zone,minW=320,gap=12}){
+  const ref=useRef(null);
+  const [cols,setCols]=useState(1);
+  const hs=useRef({});
+  const [,setTick]=useState(0);
+  const roRef=useRef(null);
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    const misura=()=>{const w=el.clientWidth;setCols(Math.max(1,Math.floor((w+gap)/(minW+gap))));};
+    misura();
+    if(typeof ResizeObserver==="undefined")return;
+    const ro=new ResizeObserver(misura);ro.observe(el);return ()=>ro.disconnect();
+  },[]);
+  useEffect(()=>{
+    if(typeof ResizeObserver==="undefined")return;
+    let raf=0;
+    roRef.current=new ResizeObserver((ents)=>{
+      let changed=false;
+      ents.forEach((en)=>{const k=en.target.dataset.mkey;const h=Math.round(en.target.offsetHeight);if(k&&hs.current[k]!==h){hs.current[k]=h;changed=true;}});
+      if(changed){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>setTick((t)=>t+1));}
+    });
+    return ()=>{cancelAnimationFrame(raf);roRef.current&&roRef.current.disconnect();roRef.current=null;};
+  },[]);
+  const track=(el)=>{if(!el)return;const k=el.dataset.mkey;if(hs.current[k]===undefined)hs.current[k]=el.offsetHeight;if(roRef.current)roRef.current.observe(el);};
+  // distribuzione: in ordine, ognuno nella colonna più corta
+  const lanes=Array.from({length:cols},()=>({h:0,list:[]}));
+  const where={};
+  items.forEach((it,i)=>{
+    let best=0;for(let c=1;c<cols;c++)if(lanes[c].h<lanes[best].h-1)best=c;
+    lanes[best].list.push(it);lanes[best].h+=(hs.current[it.key]||110)+gap;where[i]=best;
+  });
+  // segnaposto del trascinamento: prima del riquadro di arrivo, o in fondo alla colonna più corta
+  let dropLane=-1,dropBefore=null;
+  if(dropAt!==null&&dropEl){
+    if(dropAt<items.length){dropLane=where[dropAt];dropBefore=items[dropAt].key;}
+    else{dropLane=0;for(let c=1;c<cols;c++)if(lanes[c].h<lanes[dropLane].h)dropLane=c;}
+  }
+  return (
+    <div className="gp-plgrid" ref={ref} data-plzone={zone}>
+      {lanes.map((ln,c)=>(
+        <div key={c} className="gp-plcol" data-plzone={zone}>
+          {ln.list.map((it)=>(<React.Fragment key={it.key}>
+            {dropLane===c&&dropBefore===it.key&&dropEl}
+            <div data-mkey={it.key} ref={track}>{it.node}</div>
+          </React.Fragment>))}
+          {dropLane===c&&dropBefore===null&&dropEl}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}){
   const [showDone,setShowDone]=useState(false);
   const [drag,setDrag]=useState(null);
@@ -1809,8 +1864,7 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
       const card=el&&el.closest?el.closest("[data-plid]"):null;
       if(card){
         const r=card.getBoundingClientRect();
-        const inRow=y>=r.top&&y<=r.bottom;
-        const after=inRow?x>r.left+r.width/2:y>r.top+r.height/2;
+        const after=y>r.top+r.height/2;
         setOverBoth({group:card.dataset.plgroup,index:Number(card.dataset.plindex)+(after?1:0)});
       }else{
         const zone=el&&el.closest?el.closest("[data-plzone]"):null;
@@ -1859,20 +1913,16 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
           return (
             <div key={G.key} className={`gp-plgroup g-${G.key} ${isOver?"is-over":""}`}>
               <div className="gp-plgroup-h"><span className="gdot" style={{background:G.dot}}/>{G.name}<span className="n">{list.length}</span></div>
-              <div className="gp-plgrid" data-plzone={G.key}>
-                {list.map((ev,i)=>(<React.Fragment key={ev.id}>
-                  {isOver&&over.index===i&&<div className="gp-pldrop"/>}
-                  {card(ev,G.key,i)}
-                </React.Fragment>))}
-                {isOver&&over.index>=list.length&&<div className="gp-pldrop"/>}
-                {list.length===0&&!isOver&&<div className="gp-pldropzone" data-plzone={G.key}>Trascina qui</div>}
-              </div>
+              {list.length===0
+                ? <div className="gp-plgrid" data-plzone={G.key}>{isOver?<div className="gp-pldrop" style={{flex:1}}/>:<div className="gp-pldropzone" style={{flex:1}} data-plzone={G.key}>Trascina qui</div>}</div>
+                : <Masonry zone={G.key} items={list.map((ev,i)=>({key:ev.id,node:card(ev,G.key,i)}))}
+                    dropAt={isOver?over.index:null} dropEl={<div className="gp-pldrop"/>}/>}
             </div>
           );
         })}
         {done.length>0&&<>
           <button className="gp-pldone-tog" onClick={()=>setShowDone((s)=>!s)}><Icon name={showDone?"down":"right"} size={14}/> Completati ({done.length})</button>
-          {showDone&&<div className="gp-plgrid">{done.map((ev)=><PlannerCard key={ev.id} ev={ev} pk={prioKey(ev)} color={color} onEvent={onEvent} onPatch={onPatch} blocks={blocksByTask[ev.id]}/>)}</div>}
+          {showDone&&<Masonry items={done.map((ev)=>({key:ev.id,node:<PlannerCard ev={ev} pk={prioKey(ev)} color={color} onEvent={onEvent} onPatch={onPatch} blocks={blocksByTask[ev.id]}/>}))}/>}
         </>}
       </>)}
       {drag&&ReactDOM.createPortal(
