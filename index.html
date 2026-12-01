@@ -474,6 +474,10 @@
   .gp-plsubdel{opacity:0;background:none;border:none;cursor:pointer;color:#C4B5A3;padding:2px;border-radius:6px;transition:opacity .12s}
   .gp-plsub:hover .gp-plsubdel{opacity:1}.gp-plsubdel:hover{color:#B4462F;background:#F7ECE0}
   .gp-plsubadd{display:flex;align-items:center;gap:6px;margin-top:9px}
+  .gp-subgrip{background:none;border:0;cursor:grab;color:#C9B9A4;padding:3px 1px;margin:-3px -4px -3px -3px;display:flex;align-items:center;touch-action:none;flex-shrink:0;border-radius:6px}
+  .gp-subgrip:hover{color:#C75D3A;background:#F7ECE0}
+  .gp-plsub.dragging{background:#F6E3D9;border-radius:8px;box-shadow:0 2px 8px rgba(90,74,61,.12)}
+  body.gp-subdrag,body.gp-subdrag *{cursor:grabbing!important;user-select:none!important}
   .gp-input.sm{padding:7px 10px;font-size:13px;border-radius:9px}
   .gp-btn.sm{padding:7px 10px;font-size:12.5px}
   .gp-plsubtrig{margin-top:9px;background:none;border:1px dashed #DDCBB4;cursor:pointer;color:#9A8A7B;font-size:12px;font-weight:700;border-radius:9px;padding:6px 10px;display:inline-flex;align-items:center;gap:5px}
@@ -734,7 +738,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.5.1";
+const APP_VERSION="2.5.2";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1932,6 +1936,40 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
   );
 }
 
+/* Riordino delle sotto-attività: si trascinano dalla maniglia, su e giù */
+function useSubReorder(list,onReorder){
+  const [drag,setDrag]=useState(null); // {id, order:[ids]}
+  const box=useRef(null);
+  const dragRef=useRef(null);dragRef.current=drag;
+  const start=(id,e)=>{
+    if(e.button!==undefined&&e.button!==0)return;
+    e.preventDefault();e.stopPropagation();
+    setDrag({id,order:list.map((x)=>x.id),orig:list.map((x)=>x.id).join("|")});
+  };
+  useEffect(()=>{
+    if(!drag)return;
+    document.body.classList.add("gp-subdrag");
+    const move=(e)=>{
+      const d=dragRef.current;if(!d||!box.current)return;
+      const others=[...box.current.querySelectorAll("[data-subid]")].filter((r)=>r.dataset.subid!==d.id);
+      let idx=0;others.forEach((r)=>{const b=r.getBoundingClientRect();if(e.clientY>b.top+b.height/2)idx++;});
+      const ids=others.map((r)=>r.dataset.subid);ids.splice(idx,0,d.id);
+      if(ids.join("|")!==d.order.join("|"))setDrag({...d,order:ids});
+    };
+    const up=()=>{
+      const d=dragRef.current;setDrag(null);
+      if(d&&d.order.join("|")!==d.orig){const by={};list.forEach((x)=>{by[x.id]=x;});onReorder(d.order.map((id)=>by[id]).filter(Boolean));}
+    };
+    window.addEventListener("pointermove",move,{passive:true});
+    window.addEventListener("pointerup",up);window.addEventListener("pointercancel",up);
+    return ()=>{document.body.classList.remove("gp-subdrag");window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);window.removeEventListener("pointercancel",up);};
+  },[drag&&drag.id]);
+  let shown=list;
+  if(drag){const by={};list.forEach((x)=>{by[x.id]=x;});shown=drag.order.map((id)=>by[id]).filter(Boolean);if(shown.length!==list.length)shown=list;}
+  const grip=(id)=>list.length>1?<button className="gp-subgrip" title="Trascina per cambiare l'ordine" onPointerDown={(e)=>start(id,e)} onClick={(e)=>e.stopPropagation()}><Icon name="move" size={13}/></button>:null;
+  return {box,shown,grip,draggingId:drag&&drag.id};
+}
+
 function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}){
   const [adding,setAdding]=useState(false);
   const [txt,setTxt]=useState("");
@@ -1957,6 +1995,7 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
     setEditSubId(null);setEditSubTxt("");
   };
   const addSub=()=>{const t=txt.trim();if(!t)return;onPatch(ev.id,{subtasks:[...subs,{id:"st-"+Date.now()+Math.random().toString(36).slice(2,5),text:t,done:false}]});setTxt("");};
+  const sr=useSubReorder(subs,(next)=>onPatch(ev.id,{subtasks:next}));
   return (
     <div className={`gp-plcard st-${st} p-${pk||"none"} ${dragging?"dragging":""}`}>
       <div className="gp-plhead">
@@ -1972,8 +2011,9 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
         {plannerOnly(ev)&&<span className="gp-plonly" title="Non compare in calendario né nel Gantt"><Icon name="list" size={10}/> solo planner</span>}
       </div>
       {notePreview&&<div className="gp-plnote">{notePreview}</div>}
-      {subs.length>0&&<div className="gp-plsubs">{subs.map((s)=>(
-        <div key={s.id} className={`gp-plsub ${s.done?"done":""}`}>
+      {subs.length>0&&<div className="gp-plsubs" ref={sr.box}>{sr.shown.map((s)=>(
+        <div key={s.id} data-subid={s.id} className={`gp-plsub ${s.done?"done":""} ${sr.draggingId===s.id?"dragging":""}`}>
+          {sr.grip(s.id)}
           <button className={`gp-check sm ${s.done?"on":""}`} onClick={()=>toggleSub(s.id)}>{s.done&&<Icon name="check" size={10} style={{color:"#fff"}}/>}</button>
           {editSubId===s.id
             ? <input autoFocus className="gp-input sm" value={editSubTxt} onChange={(e)=>setEditSubTxt(e.target.value)} onBlur={saveEditSub} onKeyDown={(e)=>{if(e.key==="Enter")saveEditSub();if(e.key==="Escape"){setEditSubId(null);setEditSubTxt("");}}}/>
@@ -2572,10 +2612,13 @@ function ModalSubtasks({items,onChange}){
     onChange(t?list.map((s)=>s.id===editId?{...s,text:t}:s):list.filter((s)=>s.id!==editId));
     setEditId(null);setEditTxt("");
   };
+  const sr=useSubReorder(list,onChange);
   return (
     <div className="gp-msubs">
-      {list.map((s)=>(
-        <div key={s.id} className={`gp-plsub ${s.done?"done":""}`}>
+      <div ref={sr.box}>
+      {sr.shown.map((s)=>(
+        <div key={s.id} data-subid={s.id} className={`gp-plsub ${s.done?"done":""} ${sr.draggingId===s.id?"dragging":""}`}>
+          {sr.grip(s.id)}
           <button className={`gp-check sm ${s.done?"on":""}`} onClick={()=>toggle(s.id)}>{s.done&&<Icon name="check" size={10} style={{color:"#fff"}}/>}</button>
           {editId===s.id
             ? <input autoFocus className="gp-input sm" value={editTxt} onChange={(e)=>setEditTxt(e.target.value)} onBlur={saveEdit} onKeyDown={(e)=>{if(e.key==="Enter"){e.preventDefault();saveEdit();}if(e.key==="Escape"){setEditId(null);setEditTxt("");}}}/>
@@ -2583,6 +2626,7 @@ function ModalSubtasks({items,onChange}){
           <button className="gp-plsubdel" onClick={()=>del(s.id)}><Icon name="x" size={12}/></button>
         </div>
       ))}
+      </div>
       <div className="gp-plsubadd">
         <input className="gp-input sm" value={txt} placeholder="Aggiungi sotto-attività…" onChange={(e)=>setTxt(e.target.value)} onKeyDown={(e)=>{if(e.key==="Enter"){e.preventDefault();add();}}}/>
         <button className="gp-btn solid sm" onClick={add}><Icon name="plus" size={14}/></button>
