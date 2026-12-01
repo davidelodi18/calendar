@@ -502,6 +502,19 @@
   .gp-chip.pr-bassa.on{border-color:#5E7E52;background:#E9F0E2;color:#5E7E52}
   .gp-msubs{margin-top:4px}
   .gp-msubs .gp-plsubdel{opacity:.55}
+  .gp-plrec{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;letter-spacing:.3px;color:#3E7E7A;background:#E2F0EE;border-radius:7px;padding:3px 7px}
+  .gp-rec-item{display:flex;align-items:center;gap:10px;background:#FFFDF8;border:1px solid #EAD9C4;border-radius:13px;padding:10px 12px;margin-bottom:8px}
+  .gp-rec-item.off{opacity:.55}
+  .gp-rec-item .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+  .gp-rec-item .b{flex:1;min-width:0;cursor:pointer}
+  .gp-rec-item .t{font-weight:800;font-size:14px;color:#3A2E26;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .gp-rec-item .r{font-size:12px;color:#8A7A6D;margin-top:2px}
+  .gp-rec-item .n{font-size:11.5px;color:#3E7E7A;font-weight:700;margin-top:2px}
+  .gp-rec-empty{background:#FFFDF8;border:1px dashed #DDCBB4;border-radius:13px;padding:16px;font-size:13px;color:#8A7A6D;line-height:1.5}
+  .gp-rec-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .gp-rec-row .gp-input{width:84px}
+  .gp-rec-prev{margin-top:12px;font-size:12.5px;color:#3E7E7A;background:#E2F0EE;border-radius:10px;padding:8px 10px;line-height:1.45}
+  .gp-rec-acts{display:flex;gap:8px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap}
   .gp-plonly{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;letter-spacing:.3px;color:#7B6A9A;background:#EDE8F5;border-radius:7px;padding:3px 7px}
   .gp-warn{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:12px;font-weight:600;color:#9A6B1E;background:#FBEFD3;border:1px solid #EAD3A0;border-radius:9px;padding:8px 10px}
   @media (max-width:680px){
@@ -745,7 +758,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.5.3";
+const APP_VERSION="2.6.0";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1146,6 +1159,8 @@ function Scheduler({user}){
   const [events,setEvents]=useState([]);
   const [bus,setBus]=useState([]);
   const [reminders,setReminders]=useState([]);
+  const [recurring,setRecurring]=useState([]);
+  const [recLive,setRecLive]=useState(false);
   const [view,setView]=useState("day");
   const [cursor,setCursor]=useState(()=>startOfDay(new Date()));
   const [ganttStart,setGanttStart]=useState(()=>startOfWeek(new Date()));
@@ -1166,7 +1181,8 @@ function Scheduler({user}){
     const e=db.collection("events").where("uid","==",user.uid).onSnapshot((s)=>setEvents(s.docs.map((d)=>({id:d.id,...d.data()}))));
     const b=db.collection("bus").where("uid","==",user.uid).onSnapshot((s)=>setBus(s.docs.map((d)=>({id:d.id,...d.data()}))));
     const r=db.collection("reminders").where("uid","==",user.uid).onSnapshot((s)=>setReminders(s.docs.map((d)=>({id:d.id,...d.data()}))));
-    return ()=>{a();e();b();r();};
+    const rc=db.collection("recurring").where("uid","==",user.uid).onSnapshot({includeMetadataChanges:true},(s)=>{setRecurring(s.docs.map((d)=>({id:d.id,...d.data()})));setRecLive(!s.metadata.fromCache);},()=>{});
+    return ()=>{a();e();b();r();rc();};
   },[user.uid]);
 
   /* notifiche: con l'app aperta le mostro io; ad ogni avvio rinnovo il codice del dispositivo */
@@ -1246,6 +1262,21 @@ function Scheduler({user}){
   const deleteReminder=(id)=>db.collection("reminders").doc(id).delete();
 
   const buMap=useMemo(()=>{const m={};bus.forEach((b)=>m[b.id]=b);return m;},[bus]);
+  // scadenze ricorrenti: creo i task che devono già comparire nel Planner (una volta sola, anche con più dispositivi)
+  const recBusy=useRef(false);
+  useEffect(()=>{
+    if(!recLive||recBusy.current||!navigator.onLine)return;
+    const todayK=toDateKey(new Date());
+    const jobs=recurring.filter((t)=>t.active!==false&&(t.title||"").trim()).map((t)=>[t,recDueNow(t,todayK)]).filter(([,d])=>d.length);
+    if(!jobs.length)return;
+    recBusy.current=true;
+    const b=db.batch();const have=new Set(events.map((x)=>x.id));
+    jobs.forEach(([t,due])=>{
+      due.forEach((k)=>{const id=`rec_${t.id}_${k}`;if(!have.has(id))b.set(db.collection("events").doc(id),recTaskDoc(t,k,user.uid,buMap));});
+      b.update(db.collection("recurring").doc(t.id),{lastGen:due[due.length-1]});
+    });
+    b.commit().catch((e)=>console.warn("Ricorrenti",e)).finally(()=>{setTimeout(()=>{recBusy.current=false;},1500);});
+  },[recurring,recLive]);
   /* task e sessioni di lavoro: le sessioni sono impegni "kind:block" collegati a un task del Planner */
   const tasks=useMemo(()=>events.filter((e)=>!isBlock(e)),[events]);
   const taskMap=useMemo(()=>{const m={};tasks.forEach((t)=>m[t.id]=t);return m;},[tasks]);
@@ -1364,7 +1395,7 @@ function Scheduler({user}){
           <GanttView start={ganttStart} events={shown.filter((e)=>e.inGantt!==false)} bus={bus} buFilter={buFilter} onNew={()=>newEventAt(toDateKey(new Date()),9)} onEvent={openEvent} onToggle={toggleDone}/>}
         {view==="lavoro" &&
           <WorkView events={tasks} blocks={blocks} blocksByTask={blocksByTask} onPlan={(t,k)=>planTask(t,k)} onDropItem={dropOnCalendar}
-            agenda={[...tasks.filter((e)=>e.inCalendar!==false),...blocks]} bus={bus} buMap={buMap} workBuId={workBuId} setWorkBuId={setWorkBuId} onEvent={openEvent} onToggle={toggleDone} onNewWithBu={newEventWithBu} onManageBu={()=>setManage("bu")} onPatch={patchEvent}/>}
+            agenda={[...tasks.filter((e)=>e.inCalendar!==false),...blocks]} bus={bus} buMap={buMap} workBuId={workBuId} setWorkBuId={setWorkBuId} onEvent={openEvent} onToggle={toggleDone} onNewWithBu={newEventWithBu} onManageBu={()=>setManage("bu")} onPatch={patchEvent} recurring={recurring} uid={user.uid}/>}
         {view==="archive" &&
           <ArchiveView events={shown.filter((e)=>e.done)} buMap={buMap} onEvent={openEvent} onToggle={toggleDone} onDelete={deleteEvent}/>}
         {view==="priority" &&
@@ -1571,8 +1602,9 @@ function GanttView({start,events,bus,buFilter,onNew,onEvent,onToggle}){
 }
 
 /* ---- Sezione Lavoro: calendario + Gantt dedicati ---- */
-function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch}){
+function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch,recurring=[],uid}){
   const [sub,setSub]=useState("planner");          // planner | day | week | month | gantt
+  const [recOpen,setRecOpen]=useState(false);
   const vista=useVistaCal("pl");
   const calApi=useRef(null), calBox=useRef(null);
   const [tray,setTrayRaw]=useState(()=>lsGet("gp_tray")!=="0");
@@ -1636,8 +1668,10 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
       <div className="gp-worktop">
         <div className="gp-worktitle"><span className="gp-workbadge" style={{background:workColor}}><Icon name="list" size={16} style={{color:"#fff"}}/></span>Planner{workBu?` · ${workBu.name}`:""}</div>
         <div className="gp-worktools">
+          <button className="gp-btn ghost sm" onClick={()=>setRecOpen(true)} title="Scadenze ricorrenti"><Icon name="refresh" size={15}/> <span className="hide-sm">Ricorrenti{recurring.length?` (${recurring.length})`:""}</span></button>
           <button className="gp-btn solid sm" onClick={addWork}><Icon name="plus" size={15}/> <span className="hide-sm">Nuovo</span></button>
         </div>
+        {recOpen&&ReactDOM.createPortal(<RecurringSheet items={recurring} bus={bus} uid={uid} onClose={()=>setRecOpen(false)}/>,document.body)}
       </div>
 
       {plannerBus.length>1&&<div className="gp-chips" style={{marginBottom:12}}>
@@ -1753,6 +1787,165 @@ function dueInfo(endISO){
   return {date,phrase,tone,delta};
 }
 const stOf=(e)=>e.status||(e.done?"done":"todo");
+
+/* ================= SCADENZE RICORRENTI =================
+   Modelli (collezione "recurring") che creano da soli il task nel Planner qualche giorno prima di ogni scadenza. */
+const REC_FREQ=[["weekly","Settimanale"],["monthly","Mensile"],["quarterly","Trimestrale"],["yearly","Annuale"]];
+const WDAYS=["Lunedì","Martedì","Mercoledì","Giovedì","Venerdì","Sabato","Domenica"];
+const MESI_BREVI=["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
+const _holCache={};
+function holidaysOf(y){
+  if(_holCache[y])return _holCache[y];
+  // Pasqua (algoritmo di Gauss/Meeus) → Pasquetta
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e2=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e2+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451);
+  const em=Math.floor((h+l-7*m+114)/31),ed=((h+l-7*m+114)%31)+1;
+  const pasquetta=toDateKey(addDays(new Date(y,em-1,ed),1));
+  const set=new Set(["01-01","01-06","04-25","05-01","06-02","08-15","11-01","12-08","12-25","12-26"].map((x)=>y+"-"+x));
+  set.add(pasquetta);
+  return (_holCache[y]=set);
+}
+const isWorkday=(d)=>{const wd=d.getDay();return wd!==0&&wd!==6&&!holidaysOf(d.getFullYear()).has(toDateKey(d));};
+function recDeadlineInMonth(y,m,t){
+  const dim=new Date(y,m+1,0).getDate();
+  const mode=t.dayMode||"day";
+  if(mode==="workday"){
+    const n=Math.max(1,Number(t.day)||1);let cnt=0,last=null;
+    for(let d=1;d<=dim;d++){const x=new Date(y,m,d);if(isWorkday(x)){cnt++;last=x;if(cnt===n)return toDateKey(x);}}
+    return last?toDateKey(last):toDateKey(new Date(y,m,dim));
+  }
+  let d=mode==="last"?dim:Math.min(Math.max(1,Number(t.day)||1),dim);
+  let x=new Date(y,m,d);
+  if(t.shift!==false){let g=0;while(!isWorkday(x)&&g<10){x=addDays(x,-1);g++;}}
+  return toDateKey(x);
+}
+const recMonthOk=(t,m)=>{
+  if(t.freq==="monthly")return true;
+  if(t.freq==="quarterly"){const s=(Number(t.month)||1)-1;return ((m-s)%3+3)%3===0;}
+  if(t.freq==="yearly")return m===(Number(t.month)||1)-1;
+  return false;
+};
+// tutte le scadenze del modello fra due date (chiavi AAAA-MM-GG, comprese)
+function recDeadlines(t,from,to){
+  const out=[];const fk=toDateKey(from),tk=toDateKey(to);
+  if(t.freq==="weekly"){
+    const wd=Number(t.weekday)||0;let d=startOfDay(from),g=0;
+    while(d<=to&&g<800){if((d.getDay()+6)%7===wd)out.push(toDateKey(d));d=addDays(d,1);g++;}
+    return out;
+  }
+  let y=from.getFullYear(),m=from.getMonth(),g=0;
+  while((y<to.getFullYear()||(y===to.getFullYear()&&m<=to.getMonth()+1))&&g<60){
+    if(recMonthOk(t,m)){const k=recDeadlineInMonth(y,m,t);if(k>=fk&&k<=tk)out.push(k);}
+    m++;if(m>11){m=0;y++;}g++;
+  }
+  return out;
+}
+// scadenze per cui va creato ora il task (non ancora create e già "entro l'anticipo")
+function recDueNow(t,todayK){
+  const today=fromDateKey(todayK);const lead=Math.max(0,Math.min(120,Number(t.lead)||0));
+  let start=t.lastGen?addDays(fromDateKey(t.lastGen),1):today;
+  const floor=addDays(today,-62);if(start<floor)start=floor;
+  return recDeadlines(t,start,addDays(today,lead)).slice(-12);
+}
+const recNext=(t,n=3)=>recDeadlines(t,startOfDay(new Date()),addDays(new Date(),800)).slice(0,n);
+const recFmt=(k)=>{const d=fromDateKey(k);return `${["dom","lun","mar","mer","gio","ven","sab"][d.getDay()]} ${d.getDate()} ${MESI_BREVI[d.getMonth()]}`;};
+function recRuleText(t){
+  const dayTxt=(t.dayMode==="last")?"ultimo giorno":(t.dayMode==="workday")?`${Number(t.day)||1}° giorno lavorativo`:`giorno ${Number(t.day)||1}`;
+  if(t.freq==="weekly")return "Ogni settimana · "+WDAYS[Number(t.weekday)||0].toLowerCase();
+  if(t.freq==="quarterly")return `Ogni 3 mesi (da ${MESI_BREVI[(Number(t.month)||1)-1]}) · ${dayTxt}`;
+  if(t.freq==="yearly")return `Ogni anno · ${dayTxt} di ${MONTHS[(Number(t.month)||1)-1].toLowerCase()}`;
+  return "Ogni mese · "+dayTxt;
+}
+function recTaskDoc(t,k,uid,buMap){
+  const color=t.buId&&buMap[t.buId]?buMap[t.buId].color:PALETTE[4];
+  return {activityId:null,buId:t.buId||null,title:(t.title||"Scadenza").trim(),color,note:t.note||"",done:false,inCalendar:false,inGantt:false,inPlanner:true,
+    priority:null,priorityLevel:null,prio:t.prio||null,status:"todo",
+    subtasks:(t.subtasks||[]).filter(Boolean).map((x,i)=>({id:"st-"+k+"-"+i,text:x,done:false})),
+    notify:t.notify!==false,start:combine(k,"09:00").toISOString(),end:combine(k,"18:00").toISOString(),recurId:t.id,recurKey:k,uid};
+}
+
+function RecurringSheet({items,bus,uid,onClose}){
+  const [draft,setDraft]=useState(null);
+  const blank={title:"",buId:(bus.find((b)=>b.inPlanner===true)||bus[0]||{}).id||null,freq:"monthly",dayMode:"day",day:5,month:1,weekday:0,shift:true,lead:7,prio:null,subtasksTxt:"",active:true};
+  const set=(p)=>setDraft((d)=>({...d,...p}));
+  const save=()=>{
+    const d=draft;if(!d.title.trim())return;
+    const p={title:d.title.trim(),buId:d.buId||null,freq:d.freq,dayMode:d.dayMode,day:Math.max(1,Math.min(31,Number(d.day)||1)),month:Math.max(1,Math.min(12,Number(d.month)||1)),
+      weekday:Number(d.weekday)||0,shift:d.shift!==false,lead:Math.max(0,Math.min(120,Number(d.lead)||0)),prio:d.prio||null,
+      subtasks:d.subtasksTxt.split("\n").map((x)=>x.trim()).filter(Boolean),active:d.active!==false,notify:true,uid};
+    d.id?db.collection("recurring").doc(d.id).set(p,{merge:true}):db.collection("recurring").add({...p,createdAt:Date.now()});
+    setDraft(null);
+  };
+  const del=()=>{if(draft&&draft.id)db.collection("recurring").doc(draft.id).delete();setDraft(null);};
+  const toggle=(t)=>db.collection("recurring").doc(t.id).update({active:t.active===false});
+  const buOf=(id)=>bus.find((b)=>b.id===id);
+  const sorted=[...items].sort((a,b)=>(recNext(a,1)[0]||"9")<(recNext(b,1)[0]||"9")?-1:1);
+  const prev=draft?recNext({...draft,day:Number(draft.day)||1},3):[];
+  return (
+    <div className="gp-sheet-ov" onClick={onClose}>
+      <div className="gp-sheet" style={{width:"min(520px,100%)"}} onClick={(e)=>e.stopPropagation()}>
+        <div className="gp-sheet-h"><Icon name="refresh" size={18} style={{color:"#3E7E7A"}}/><span className="nm">{draft?(draft.id?"Modifica scadenza ricorrente":"Nuova scadenza ricorrente"):"Scadenze ricorrenti"}</span>
+          <button className="gp-icon" onClick={draft?()=>setDraft(null):onClose}><Icon name="x" size={16}/></button></div>
+        {!draft?(<>
+          <p style={{fontSize:13,color:"#8A7A6D",margin:"10px 0 14px",lineHeight:1.5}}>Le attività che si ripetono (ogni mese, ogni trimestre…). Il task compare da solo nel Planner qualche giorno prima della scadenza.</p>
+          {sorted.length===0&&<div className="gp-rec-empty">Nessuna scadenza ricorrente. Esempio: “Chiusura mensile”, ogni mese entro il 5° giorno lavorativo, nel Planner 7 giorni prima.</div>}
+          {sorted.map((t)=>{const b=buOf(t.buId);const nx=recNext(t,1)[0];return (
+            <div key={t.id} className={`gp-rec-item ${t.active===false?"off":""}`}>
+              <span className="dot" style={{background:b?b.color:"#C9B9A4"}}/>
+              <div className="b" onClick={()=>setDraft({...blank,...t,subtasksTxt:(t.subtasks||[]).join("\n")})}>
+                <div className="t">{t.title}</div>
+                <div className="r">{recRuleText(t)}{b?" · "+b.name:""}</div>
+                {t.active===false?<div className="n" style={{color:"#A99C8D"}}>In pausa</div>:nx&&<div className="n">Prossima: {recFmt(nx)} · nel Planner {Number(t.lead)||0} gg prima</div>}
+              </div>
+              <button className="gp-btn ghost sm" onClick={()=>toggle(t)} title={t.active===false?"Riattiva":"Metti in pausa"}>{t.active===false?"Riattiva":"Pausa"}</button>
+            </div>);})}
+          <button className="gp-add" style={{marginTop:6}} onClick={()=>setDraft(blank)}><Icon name="plus" size={16}/> Nuova scadenza ricorrente</button>
+        </>):(<>
+          <label className="gp-lbl">Titolo</label>
+          <input className="gp-input" autoFocus value={draft.title} placeholder="Es. Chiusura mensile, Report vendite…" onChange={(e)=>set({title:e.target.value})}/>
+          {bus.length>0&&<><label className="gp-lbl">Area</label>
+            <div className="gp-chips">
+              {bus.map((b)=>(<button key={b.id} className={`gp-chip ${draft.buId===b.id?"on":""}`} style={draft.buId===b.id?{borderColor:b.color,background:hexToRgba(b.color,0.12)}:{}} onClick={()=>set({buId:b.id})}><span className="dot" style={{background:b.color}}/> {b.name}</button>))}
+            </div></>}
+          <label className="gp-lbl">Si ripete</label>
+          <div className="gp-seg" style={{width:"max-content",maxWidth:"100%",overflowX:"auto"}}>{REC_FREQ.map(([v,l])=>(<button key={v} className={draft.freq===v?"on":""} onClick={()=>set({freq:v})}>{l}</button>))}</div>
+          {draft.freq==="weekly"?(<>
+            <label className="gp-lbl">Giorno della settimana</label>
+            <div className="gp-chips">{WDAYS.map((w,i)=>(<button key={i} className={`gp-chip ${Number(draft.weekday)===i?"on":""}`} onClick={()=>set({weekday:i})}>{w.slice(0,3)}</button>))}</div>
+          </>):(<>
+            {draft.freq!=="monthly"&&<><label className="gp-lbl">{draft.freq==="quarterly"?"Primo mese del ciclo":"Mese"}</label>
+              <select className="gp-select" value={draft.month} onChange={(e)=>set({month:Number(e.target.value)})}>{MONTHS.map((m,i)=>(<option key={i} value={i+1}>{draft.freq==="quarterly"?`${m} (poi ogni 3 mesi)`:m}</option>))}</select></>}
+            <label className="gp-lbl">Scadenza</label>
+            <div className="gp-seg" style={{width:"max-content",maxWidth:"100%"}}>
+              <button className={draft.dayMode==="day"?"on":""} onClick={()=>set({dayMode:"day"})}>Giorno del mese</button>
+              <button className={draft.dayMode==="workday"?"on":""} onClick={()=>set({dayMode:"workday"})}>Giorno lavorativo</button>
+              <button className={draft.dayMode==="last"?"on":""} onClick={()=>set({dayMode:"last"})}>Ultimo giorno</button>
+            </div>
+            {draft.dayMode!=="last"&&<div className="gp-rec-row" style={{marginTop:10}}>
+              <input className="gp-input" type="number" min="1" max={draft.dayMode==="workday"?23:31} value={draft.day} onChange={(e)=>set({day:e.target.value})}/>
+              <span style={{fontSize:13,color:"#6E5F51"}}>{draft.dayMode==="workday"?"° giorno lavorativo del mese (lun–ven, festivi esclusi)":"del mese"}</span>
+            </div>}
+            {draft.dayMode!=="workday"&&<div className={`gp-toggle ${draft.shift!==false?"on":""}`} style={{marginTop:10}} onClick={()=>set({shift:draft.shift===false})}><div className="sw"/><span className="txt" style={{fontSize:13}}>Se cade di sabato, domenica o festivo, anticipa al giorno lavorativo prima</span></div>}
+          </>)}
+          <label className="gp-lbl">Quando metterlo nel Planner</label>
+          <div className="gp-rec-row">
+            <input className="gp-input" type="number" min="0" max="120" value={draft.lead} onChange={(e)=>set({lead:e.target.value})}/>
+            <span style={{fontSize:13,color:"#6E5F51"}}>giorni prima della scadenza</span>
+          </div>
+          <label className="gp-lbl">Priorità</label>
+          <div className="gp-chips">{[[null,"Nessuna"],["alta","Alta"],["media","Media"],["bassa","Bassa"]].map(([v,l])=>(<button key={l} className={`gp-chip ${v?"pr-"+v:""} ${(draft.prio||null)===v?"on":""}`} onClick={()=>set({prio:v})}>{l}</button>))}</div>
+          <label className="gp-lbl">Sotto-attività (una per riga, facoltative)</label>
+          <textarea className="gp-input" rows={3} value={draft.subtasksTxt} placeholder={"Es.\nScarico dati\nControllo scostamenti\nInvio report"} onChange={(e)=>set({subtasksTxt:e.target.value})}/>
+          {prev.length>0&&<div className="gp-rec-prev"><b>Prossime scadenze:</b> {prev.map(recFmt).join(" · ")}<br/>Il task compare nel Planner {Number(draft.lead)||0} giorni prima di ognuna.</div>}
+          <div className="gp-rec-acts">
+            {draft.id&&<button className="gp-btn ghost sm" style={{marginRight:"auto",color:"#B4462F"}} onClick={del}><Icon name="trash" size={14}/> Elimina</button>}
+            <button className="gp-btn ghost sm" onClick={()=>setDraft(null)}>Annulla</button>
+            <button className="gp-btn solid sm" disabled={!draft.title.trim()} onClick={save}><Icon name="check" size={14}/> Salva</button>
+          </div>
+        </>)}
+      </div>
+    </div>
+  );
+}
 
 const PL_GROUPS=[
   {key:"alta",name:"Priorità alta",dot:"#B4462F"},
@@ -2022,6 +2215,7 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
         <button className={`gp-plprio p-${ev.prio||"none"}`} onClick={setPrio} title="Tocca per cambiare priorità"><Icon name="flag" size={11}/>{ev.prio?{alta:"Alta",media:"Media",bassa:"Bassa"}[ev.prio]:"Priorità"}</button>
         <span className={`gp-pldue d-${di.tone}`}><Icon name="calendar" size={11}/>{di.date} · {di.phrase}</span>
         {(onPlan||(blocks&&blocks.length>0))&&<button className={`gp-plplan ${blocks&&blocks.length?"":"none"}`} onClick={()=>onPlan&&onPlan(ev)} title="Pianifica una sessione di lavoro nel calendario"><Icon name="calendar" size={11}/>{blocks&&blocks.length?`${fmtDur(blockMinutes(blocks))} pianificate`:"Pianifica"}</button>}
+        {ev.recurId&&<span className="gp-plrec" title="Creato da una scadenza ricorrente"><Icon name="refresh" size={10}/> ricorrente</span>}
         {plannerOnly(ev)&&<span className="gp-plonly" title="Non compare in calendario né nel Gantt"><Icon name="list" size={10}/> solo planner</span>}
       </div>
       {notePreview&&<div className="gp-plnote">{notePreview}</div>}
