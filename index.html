@@ -445,6 +445,13 @@
   .gp-plhint{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#8A6A50;background:#FFF6ED;border:1px solid #EAD7C2;border-radius:12px;padding:8px 11px;margin:0 0 14px;line-height:1.45}
   .gp-plcard.st-done{opacity:.72}
   .gp-plhead{display:flex;align-items:flex-start;gap:9px}
+  .gp-plfold{flex-shrink:0;background:none;border:none;cursor:pointer;color:#B7A896;padding:3px;border-radius:8px;display:flex;align-items:center}
+  .gp-plfold:hover{color:#C75D3A;background:#F7ECE0}
+  .gp-plcard.folded{padding-top:9px;padding-bottom:9px}
+  .gp-plsum{flex-wrap:wrap}
+  .gp-plfoldall{margin-left:auto;display:flex;gap:6px}
+  .gp-plfoldall button{background:#FFFDF8;border:1px solid #E7D8C6;border-radius:9px;padding:5px 9px;font-size:12px;font-weight:700;color:#8A7A6D;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+  .gp-plfoldall button:hover{border-color:#C75D3A;color:#C75D3A}
   .gp-plstatus{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;border:none;cursor:pointer;border-radius:20px;padding:5px 10px;font-size:11.5px;font-weight:800;letter-spacing:.2px}
   .gp-plstatus.s-todo{background:#F1E9DB;color:#8A7A6D}
   .gp-plstatus.s-doing{background:#FBEFD3;color:#A9781F}
@@ -738,7 +745,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.5.2";
+const APP_VERSION="2.5.3";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1902,6 +1909,10 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
         <span><b>{events.length}</b> task</span><span className="sep">·</span>
         <span><b>{active.length}</b> da fare</span>
         {lateN>0&&<><span className="sep">·</span><span className="late"><b>{lateN}</b> in ritardo</span></>}
+        {active.length>0&&<span className="gp-plfoldall">
+          <button onClick={()=>active.forEach((e)=>{if(e.plFolded!==true)onPatch(e.id,{plFolded:true});})} title="Mostra solo i titoli"><Icon name="right" size={12}/> Chiudi tutti</button>
+          <button onClick={()=>active.forEach((e)=>{if(e.plFolded===true)onPatch(e.id,{plFolded:false});})} title="Mostra tutti i dettagli"><Icon name="down" size={12}/> Apri tutti</button>
+        </span>}
       </div>
       {events.length===0 ? (
         <div className="gp-panel"><div className="gp-empty">Nessun task qui.<br/><button className="gp-btn solid sm" style={{marginTop:12}} onClick={onNew}><Icon name="plus" size={14}/> Nuovo task</button></div></div>
@@ -1996,14 +2007,17 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
   };
   const addSub=()=>{const t=txt.trim();if(!t)return;onPatch(ev.id,{subtasks:[...subs,{id:"st-"+Date.now()+Math.random().toString(36).slice(2,5),text:t,done:false}]});setTxt("");};
   const sr=useSubReorder(subs,(next)=>onPatch(ev.id,{subtasks:next}));
+  const folded=ev.plFolded===true;
   return (
-    <div className={`gp-plcard st-${st} p-${pk||"none"} ${dragging?"dragging":""}`}>
+    <div className={`gp-plcard st-${st} p-${pk||"none"} ${dragging?"dragging":""} ${folded?"folded":""}`}>
       <div className="gp-plhead">
+        <button className="gp-plfold" title={folded?"Apri il riquadro":"Chiudi il riquadro"} onClick={()=>onPatch(ev.id,{plFolded:!folded})}><Icon name={folded?"right":"down"} size={15}/></button>
         {onGrip&&<button className="gp-plgrip" title="Trascina per spostare" onPointerDown={onGrip}><Icon name="move" size={15}/></button>}
         <button className={`gp-plstatus s-${st}`} onClick={setStatus} title="Tocca per cambiare stato"><Icon name={STM.ic} size={15}/><span className="hide-sm">{STM.lbl}</span></button>
         <button className="gp-pltitle" onClick={()=>onEvent(ev)}><span className={st==="done"?"done":""}>{ev.title}</span>{subs.length>0&&<span className="gp-plsubc">{subDone}/{subs.length}</span>}</button>
         <button className="gp-pledit" onClick={()=>onEvent(ev)} title="Modifica"><Icon name="edit" size={15}/></button>
       </div>
+      {!folded&&<>
       <div className="gp-plmeta">
         <button className={`gp-plprio p-${ev.prio||"none"}`} onClick={setPrio} title="Tocca per cambiare priorità"><Icon name="flag" size={11}/>{ev.prio?{alta:"Alta",media:"Media",bassa:"Bassa"}[ev.prio]:"Priorità"}</button>
         <span className={`gp-pldue d-${di.tone}`}><Icon name="calendar" size={11}/>{di.date} · {di.phrase}</span>
@@ -2030,6 +2044,7 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
       ):(
         <button className="gp-plsubtrig" onClick={()=>setAdding(true)}><Icon name="plus" size={12}/> Sotto-attività</button>
       )}
+      </>}
     </div>
   );
 }
