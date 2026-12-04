@@ -713,6 +713,25 @@
   .gp-clist{margin-top:10px}
   .gp-clist button{display:flex;width:100%;align-items:center;gap:8px;background:#FFFDF8;border:1px solid #EFE3D2;border-radius:10px;padding:7px 10px;margin-bottom:5px;cursor:pointer;font-family:inherit;text-align:left;font-size:13px;color:#3A2E26}
   .gp-clist .tm{font-size:11.5px;color:#8A7A6D;font-weight:700;flex-shrink:0;width:82px}
+  .gp-event.litem{box-shadow:none;border-radius:7px}
+  .gp-event.litem .ev-title{display:flex;align-items:center;gap:4px}
+  .gp-lbox{border:1px solid #EADFCD;background:#FBF6EC;border-radius:12px;margin-bottom:8px;overflow:hidden}
+  .gp-lbox-h{display:flex;align-items:center;gap:7px;padding:8px 9px;cursor:pointer;user-select:none;-webkit-user-select:none}
+  .gp-lbox-h .dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;border:none;cursor:pointer;padding:0}
+  .gp-lbox-h .nm{flex:1;min-width:0;font-weight:800;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#3A2E26}
+  .gp-lbox-h .cnt{font-size:11.5px;font-weight:800;color:#8A7A6B}
+  .gp-lbox-h input{flex:1;min-width:0;font-weight:800;font-size:13.5px;border:1px solid #E0D2BC;border-radius:7px;padding:3px 6px;font-family:inherit;background:#fff}
+  .gp-lbox-b{padding:0 8px 8px}
+  .gp-litem{display:flex;align-items:center;gap:7px;padding:5px 4px;border-radius:8px;background:#FFFDF8;margin-bottom:4px;border:1px solid #F1E7D8}
+  .gp-litem[draggable=true]{cursor:grab}
+  .gp-litem .tx{flex:1;min-width:0;font-size:13px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;color:#3A2E26;background:none;border:none;text-align:left;font-family:inherit;padding:0}
+  .gp-litem.done .tx{text-decoration:line-through;color:#A99C8D}
+  .gp-ldate{flex-shrink:0;font-size:11px;font-weight:800;border-radius:7px;padding:3px 7px;border:1px dashed #D8C8B2;background:none;color:#A08F7D;cursor:pointer;font-family:inherit;white-space:nowrap}
+  .gp-ldate.set{border-style:solid;border-color:transparent;background:#EEE4F2;color:#6E4A66}
+  .gp-ldate.late{background:#F6DEDA;color:#A33A2A}
+  .gp-ladd{display:flex;gap:6px;margin-top:4px}
+  .gp-ladd input{flex:1;min-width:0}
+  .gp-lmenu{display:flex;gap:6px;padding:0 9px 8px;flex-wrap:wrap}
   .gp-event.block{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 6px,transparent 6px 12px)}
   .gp-event.block .ev-title{display:flex;align-items:center;gap:4px}
   .gp-daycol.dropover{background:rgba(199,93,58,.06)}
@@ -782,7 +801,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.7.0";
+const APP_VERSION="2.8.0";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1080,11 +1099,12 @@ const showInPlanner=(e)=>(e.inPlanner===undefined||e.inPlanner===null)?(e.inGant
 const isBlock=(e)=>!!e&&e.kind==="block";
 /* micro-attività: piccole cose fatte durante la giornata, visibili solo nel calendario del Planner */
 const isMicro=(e)=>!!e&&e.kind==="micro";
+const isLItem=(e)=>!!e&&e.kind==="litem";   // voce di una lista, mostrata nel calendario del Planner
 const MICRO_TAGS=["Chiusure","Report","Mail/Call","Riunioni","Altro"];
 const TAG_COLORS=["#5B7DA8","#3E8E8A","#C75D3A","#D9A441","#8E5B7D","#7E9B6E","#B4462F","#6C7A89","#A0703C"];
 const tagColor=(t)=>{if(!t)return "#8A9AAE";let h=7;for(const c of t.toLowerCase())h=(h*31+c.charCodeAt(0))>>>0;return TAG_COLORS[h%TAG_COLORS.length];};
 /* "contenitore": un impegno lungo di lavoro (es. Lavoro 9–18) dentro cui si mettono le attività della giornata */
-const isContainer=(e)=>!!e&&!isBlock(e)&&!isMicro(e)&&(new Date(e.end)-new Date(e.start))>=180*60000&&(e.container===true||(e.container!==false&&/lavoro|ufficio|work/i.test(e.title||"")));
+const isContainer=(e)=>!!e&&!isBlock(e)&&!isMicro(e)&&!isLItem(e)&&(new Date(e.end)-new Date(e.start))>=180*60000&&(e.container===true||(e.container!==false&&/lavoro|ufficio|work/i.test(e.title||"")));
 function containerSummary(c,items){
   const cs=new Date(c.start).getTime(),ce=new Date(c.end).getTime();const total=Math.max(0,(ce-cs)/60000);
   const segs=[];const rows={};
@@ -1207,6 +1227,7 @@ function Scheduler({user}){
   const [bus,setBus]=useState([]);
   const [reminders,setReminders]=useState([]);
   const [recurring,setRecurring]=useState([]);
+  const [lists,setLists]=useState([]);
   const [recLive,setRecLive]=useState(false);
   const [view,setView]=useState("day");
   const [cursor,setCursor]=useState(()=>startOfDay(new Date()));
@@ -1229,7 +1250,8 @@ function Scheduler({user}){
     const b=db.collection("bus").where("uid","==",user.uid).onSnapshot((s)=>setBus(s.docs.map((d)=>({id:d.id,...d.data()}))));
     const r=db.collection("reminders").where("uid","==",user.uid).onSnapshot((s)=>setReminders(s.docs.map((d)=>({id:d.id,...d.data()}))));
     const rc=db.collection("recurring").where("uid","==",user.uid).onSnapshot({includeMetadataChanges:true},(s)=>{setRecurring(s.docs.map((d)=>({id:d.id,...d.data()})));setRecLive(!s.metadata.fromCache);},()=>{});
-    return ()=>{a();e();b();r();rc();};
+    const ls=db.collection("lists").where("uid","==",user.uid).onSnapshot((s)=>setLists(s.docs.map((d)=>({id:d.id,...d.data()})).sort((x,y)=>(x.order||0)-(y.order||0))),()=>{});
+    return ()=>{a();e();b();r();rc();ls();};
   },[user.uid]);
 
   /* notifiche: con l'app aperta le mostro io; ad ogni avvio rinnovo il codice del dispositivo */
@@ -1328,6 +1350,21 @@ function Scheduler({user}){
   const tasks=useMemo(()=>events.filter((e)=>!isBlock(e)&&!isMicro(e)),[events]);
   const micros=useMemo(()=>events.filter(isMicro).map((m)=>({...m,color:tagColor(m.tag)})),[events]);
   const [microEdit,setMicroEdit]=useState(null);
+  /* liste: ogni voce può avere un giorno (promemoria) e, se vuoi, un orario */
+  const litems=useMemo(()=>{const out=[];lists.forEach((l)=>(l.items||[]).forEach((it)=>{if(!it.date)return;let st,en;
+    if(it.time){st=combine(it.date,it.time);en=new Date(st.getTime()+(Number(it.dur)||30)*60000);}else{st=fromDateKey(it.date);en=addDays(st,1);}
+    out.push({id:"li_"+l.id+"_"+it.id,kind:"litem",listId:l.id,itemId:it.id,title:it.text,color:l.color||"#8E5B7D",start:st.toISOString(),end:en.toISOString(),done:!!it.done,listName:l.title});}));return out;},[lists]);
+  const [itemEdit,setItemEdit]=useState(null);
+  const updItems=(listId,fn)=>{const l=lists.find((x)=>x.id===listId);if(!l)return;db.collection("lists").doc(listId).update({items:fn(l.items||[])});};
+  const openLItem=(ev)=>{const l=lists.find((x)=>x.id===ev.listId);const it=l&&(l.items||[]).find((x)=>x.id===ev.itemId);if(it)setItemEdit({...it,listId:l.id,origListId:l.id});};
+  const saveLItem=(d)=>{
+    const text=(d.text||"").trim();if(!text)return;
+    const it={id:d.id||("li"+Date.now().toString(36)+Math.random().toString(36).slice(2,5)),text,done:!!d.done,date:d.date||null,time:d.date&&d.time?d.time:null,dur:Number(d.dur)||30};
+    if(d.origListId&&d.origListId!==d.listId){updItems(d.origListId,(its)=>its.filter((x)=>x.id!==it.id));updItems(d.listId,(its)=>[...its,it]);}
+    else updItems(d.listId,(its)=>its.some((x)=>x.id===it.id)?its.map((x)=>x.id===it.id?it:x):[...its,it]);
+    setItemEdit(null);
+  };
+  const deleteLItem=(d)=>{updItems(d.origListId||d.listId,(its)=>its.filter((x)=>x.id!==d.id));setItemEdit(null);};
   const openMicro=(m)=>{const s=new Date(m.start),e=new Date(m.end);setMicroEdit({id:m.id,title:m.title||"",tag:m.tag||"",buId:m.buId||null,date:toDateKey(s),start:timeStr(s),end:timeStr(e),mode:"edit"});};
   const saveMicro=(d)=>{
     const t=(d.title||"").trim();if(!t)return;
@@ -1359,6 +1396,8 @@ function Scheduler({user}){
   const deleteBlock=async(id)=>{await db.collection("events").doc(id).delete();setBlockEdit(null);};
   const dropOnCalendar=(item,dateKey,h,m)=>{
     if(item.type==="task"){const t=taskMap[item.id];if(t)planTask(t,dateKey,h,m);return;}
+    if(item.type==="litem"){const [lid,iid]=String(item.id).split("|");
+      updItems(lid,(its)=>its.map((x)=>x.id===iid?{...x,date:dateKey,time:h===undefined?null:`${pad(h)}:${pad(m||0)}`,dur:Number(x.dur)||30}:x));return;}
     if(item.type==="micro"){const x=micros.find((y)=>y.id===item.id);if(!x)return;
       const dur=Math.max(5*60000,new Date(x.end)-new Date(x.start));const ns=combine(dateKey,`${pad(h)}:${pad(m)}`);
       db.collection("events").doc(x.id).update({start:ns.toISOString(),end:new Date(ns.getTime()+dur).toISOString()});return;}
@@ -1401,7 +1440,7 @@ function Scheduler({user}){
     const bu0=activity?.buId??defaultBu();
     setEditing({id:null,activityId:activity?.id??null,buId:bu0,title:activity?.name??"",color:activity?.color??(bu0&&buMap[bu0]?buMap[bu0].color:PALETTE[0]),startDate:dateKey,startTime:`${pad(hour)}:${pad(minute)}`,endDate:dateKey,endTime:`${pad(eh)}:${pad(em)}`,note:"",done:false,inCalendar:true,inGantt:true,inPlanner:true,priority:null,priorityLevel:null,prio:null,status:"todo",subtasks:[],notify:true,repeat:"none",repeatUntil:"",repeatDays:[],_isNew:true});
   };
-  const openEvent=(ev)=>{if(isBlock(ev))return openBlock(ev);if(isMicro(ev))return openMicro(ev);const s=new Date(ev.start),e=new Date(ev.end);setEditing({id:ev.id,activityId:ev.activityId,buId:ev.buId||null,title:ev.title,color:ev.color,startDate:toDateKey(s),startTime:timeStr(s),endDate:toDateKey(e),endTime:timeStr(e),note:ev.note||"",done:!!ev.done,inCalendar:ev.inCalendar!==false,inGantt:ev.inGantt!==false,inPlanner:showInPlanner(ev),priority:ev.priority??null,priorityLevel:ev.priorityLevel??null,prio:ev.prio??null,status:ev.status||(ev.done?"done":"todo"),subtasks:ev.subtasks||[],notify:ev.notify!==false,_origNotify:ev.notify!==false,seriesId:ev.seriesId||null,_isNew:false});};
+  const openEvent=(ev)=>{if(isBlock(ev))return openBlock(ev);if(isMicro(ev))return openMicro(ev);if(isLItem(ev))return openLItem(ev);const s=new Date(ev.start),e=new Date(ev.end);setEditing({id:ev.id,activityId:ev.activityId,buId:ev.buId||null,title:ev.title,color:ev.color,startDate:toDateKey(s),startTime:timeStr(s),endDate:toDateKey(e),endTime:timeStr(e),note:ev.note||"",done:!!ev.done,inCalendar:ev.inCalendar!==false,inGantt:ev.inGantt!==false,inPlanner:showInPlanner(ev),priority:ev.priority??null,priorityLevel:ev.priorityLevel??null,prio:ev.prio??null,status:ev.status||(ev.done?"done":"todo"),subtasks:ev.subtasks||[],notify:ev.notify!==false,_origNotify:ev.notify!==false,seriesId:ev.seriesId||null,_isNew:false});};
   const newEventWithBu=(dateKey,hour,minute=0,buId=null,dur=60,opts={})=>{
     const endMin=minute+dur;let eh=hour+Math.floor(endMin/60),em=endMin%60;if(eh>=24){eh=23;em=59;}
     setEditing({id:null,activityId:null,buId:buId||null,title:"",color:(buId&&buMap[buId]?buMap[buId].color:PALETTE[4]),startDate:dateKey,startTime:`${pad(hour)}:${pad(minute)}`,endDate:dateKey,endTime:`${pad(eh)}:${pad(em)}`,note:"",done:false,inCalendar:opts.plannerOnly?false:true,inGantt:opts.plannerOnly?false:true,inPlanner:true,priority:null,priorityLevel:null,prio:null,status:"todo",subtasks:[],notify:true,repeat:"none",repeatUntil:"",repeatDays:[],_isNew:true});
@@ -1456,7 +1495,7 @@ function Scheduler({user}){
           <GanttView start={ganttStart} events={shown.filter((e)=>e.inGantt!==false)} bus={bus} buFilter={buFilter} onNew={()=>newEventAt(toDateKey(new Date()),9)} onEvent={openEvent} onToggle={toggleDone}/>}
         {view==="lavoro" &&
           <WorkView events={tasks} blocks={blocks} blocksByTask={blocksByTask} onPlan={(t,k)=>planTask(t,k)} onDropItem={dropOnCalendar}
-            agenda={[...tasks.filter((e)=>e.inCalendar!==false),...blocks,...micros]} micros={micros} onMicro={setMicroEdit} bus={bus} buMap={buMap} workBuId={workBuId} setWorkBuId={setWorkBuId} onEvent={openEvent} onToggle={toggleDone} onNewWithBu={newEventWithBu} onManageBu={()=>setManage("bu")} onPatch={patchEvent} recurring={recurring} uid={user.uid}/>}
+            agenda={[...tasks.filter((e)=>e.inCalendar!==false),...blocks,...micros,...litems]} micros={micros} onMicro={setMicroEdit} lists={lists} onListItem={setItemEdit} bus={bus} buMap={buMap} workBuId={workBuId} setWorkBuId={setWorkBuId} onEvent={openEvent} onToggle={toggleDone} onNewWithBu={newEventWithBu} onManageBu={()=>setManage("bu")} onPatch={patchEvent} recurring={recurring} uid={user.uid}/>}
         {view==="archive" &&
           <ArchiveView events={shown.filter((e)=>e.done)} buMap={buMap} onEvent={openEvent} onToggle={toggleDone} onDelete={deleteEvent}/>}
         {view==="priority" &&
@@ -1489,6 +1528,7 @@ function Scheduler({user}){
       {editing && <EventModal draft={editing} activities={activities} bus={bus} onChange={setEditing} onClose={()=>setEditing(null)} onDelete={deleteEvent} onSave={submitEvent}
         blocks={editing.id?(blocksByTask[editing.id]||[]):[]} onOpenBlock={(b)=>{setEditing(null);openBlock(b);}}
         onPlan={async(d)=>{const t=taskMap[d.id];await submitEvent(d);if(t)planTask(t);}}/>}
+      {itemEdit && <ListItemSheet draft={itemEdit} lists={lists} onChange={setItemEdit} onClose={()=>setItemEdit(null)} onSave={saveLItem} onDelete={deleteLItem}/>}
       {microEdit && <MicroSheet draft={microEdit} onChange={setMicroEdit} onClose={()=>setMicroEdit(null)} onSave={saveMicro} onDelete={deleteMicro}
         busy={[...micros,...blocks].filter((x)=>x.id!==microEdit.id)} tags={[...new Set([...micros.map((m)=>m.tag).filter(Boolean),...MICRO_TAGS])]}
         onNormal={(d)=>{setMicroEdit(null);const [h,mm]=d.start.split(":").map(Number);newEventWithBu(d.date,h,mm,d.buId||null,60);}}/>}
@@ -1525,9 +1565,12 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
   const [overDay,setOverDay]=useState(null);
   const slotAt=(e,el)=>{const r=el.getBoundingClientRect();let m=((e.clientY-r.top)/HOUR_H)*60+DAY_START*60;m=Math.max(0,Math.min(23*60+45,Math.round(m/15)*15));return [Math.floor(m/60),m%60];};
   const dragTypes=(e)=>Array.from(e.dataTransfer?.types||[]);
-  const onOver=(e,k)=>{if(!onDropItem)return;const ty=dragTypes(e);if(ty.includes("text/gp-task")||ty.includes("text/gp-block")||ty.includes("text/gp-micro")){e.preventDefault();e.dataTransfer.dropEffect="move";if(overDay!==k)setOverDay(k);}};
-  const onDrop=(e,day)=>{if(!onDropItem)return;const t=e.dataTransfer.getData("text/gp-task"),b=e.dataTransfer.getData("text/gp-block"),mi=e.dataTransfer.getData("text/gp-micro");setOverDay(null);
-    if(!t&&!b&&!mi)return;e.preventDefault();const [h,m]=slotAt(e,e.currentTarget);onDropItem(t?{type:"task",id:t}:b?{type:"block",id:b}:{type:"micro",id:mi},toDateKey(day),h,m);};
+  const onOver=(e,k)=>{if(!onDropItem)return;const ty=dragTypes(e);if(ty.includes("text/gp-task")||ty.includes("text/gp-block")||ty.includes("text/gp-micro")||ty.includes("text/gp-litem")){e.preventDefault();e.dataTransfer.dropEffect="move";if(overDay!==k)setOverDay(k);}};
+  const onDrop=(e,day)=>{if(!onDropItem)return;const t=e.dataTransfer.getData("text/gp-task"),b=e.dataTransfer.getData("text/gp-block"),mi=e.dataTransfer.getData("text/gp-micro"),li=e.dataTransfer.getData("text/gp-litem");setOverDay(null);
+    if(!t&&!b&&!mi&&!li)return;e.preventDefault();const [h,m]=slotAt(e,e.currentTarget);onDropItem(t?{type:"task",id:t}:b?{type:"block",id:b}:mi?{type:"micro",id:mi}:{type:"litem",id:li},toDateKey(day),h,m);};
+  /* una voce di lista lasciata sull'intestazione del giorno: solo il giorno, senza orario */
+  const overHead=(e)=>{if(onDropItem&&dragTypes(e).includes("text/gp-litem")){e.preventDefault();e.dataTransfer.dropEffect="move";}};
+  const dropHead=(e,day)=>{const li=e.dataTransfer.getData("text/gp-litem");if(!li||!onDropItem)return;e.preventDefault();e.stopPropagation();onDropItem({type:"litem",id:li},toDateKey(day));};
   const hours=Array.from({length:DAY_END-DAY_START},(_,i)=>DAY_START+i);
   useEffect(()=>{if(ref.current)ref.current.scrollTop=(7-DAY_START)*HOUR_H-20;},[view]);
   const handleClick=(e,day)=>{const r=e.currentTarget.getBoundingClientRect();let m=((e.clientY-r.top)/HOUR_H)*60+DAY_START*60;m=Math.max(0,Math.round(m/15)*15);const h=Math.floor(m/60);if(h>=24)return;onSlot(toDateKey(day),h,m%60);};
@@ -1546,12 +1589,12 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
   return (
     <div className={`gp-cal ${view==="week"?"wk":""}`} ref={ref}>
       {(view==="week"||conLunghi) && <div className="gp-calhead">
-        {view==="week" && <div className="gp-weekhead" style={{gridTemplateColumns:tmpl}}><div/>{days.map((d)=>(<div key={toDateKey(d)} className={`gp-wh ${sameDay(d,new Date())?"today":""}`}><span className="wd">{WEEKDAYS[(d.getDay()+6)%7]}</span><span className="dn">{d.getDate()}</span></div>))}</div>}
+        {view==="week" && <div className="gp-weekhead" style={{gridTemplateColumns:tmpl}}><div/>{days.map((d)=>(<div key={toDateKey(d)} className={`gp-wh ${sameDay(d,new Date())?"today":""}`} onDragOver={overHead} onDrop={(e)=>dropHead(e,d)}><span className="wd">{WEEKDAYS[(d.getDay()+6)%7]}</span><span className="dn">{d.getDate()}</span></div>))}</div>}
         {conLunghi && <div className="gp-allday" style={{gridTemplateColumns:tmpl}}>
           <div className="gp-allday-lbl">più giorni</div>
-          {lunghi.map((l,i)=>(<div key={i} className="gp-allday-col">{l.map((ev)=>(
-            <button key={ev.id} className={`gp-allday-ev ${ev.done?"done":""}`} title={`${ev.title} · ${giorniBreve(ev)}`} style={{background:hexToRgba(ev.color,0.16),borderLeft:`3px solid ${ev.color}`,color:ev.color}} onClick={()=>onEvent(ev)}>
-              <span className="t">{ev.title}</span>{view==="day"&&<span className="d">{giorniBreve(ev)}{ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:""}</span>}
+          {lunghi.map((l,i)=>(<div key={i} className="gp-allday-col" onDragOver={overHead} onDrop={(e)=>dropHead(e,days[i])}>{l.map((ev)=>(
+            <button key={ev.id} className={`gp-allday-ev ${ev.done?"done":""}`} draggable={isLItem(ev)&&!!onDropItem} onDragStart={isLItem(ev)?(e)=>{e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);e.dataTransfer.effectAllowed="move";}:undefined} title={`${ev.title} · ${giorniBreve(ev)}`} style={{background:hexToRgba(ev.color,0.16),borderLeft:`3px solid ${ev.color}`,color:ev.color}} onClick={()=>onEvent(ev)}>
+              <span className="t">{isLItem(ev)?(ev.done?"☑ ":"☐ "):""}{ev.title}</span>{isLItem(ev)?(view==="day"&&<span className="d">{ev.listName}</span>):view==="day"&&<span className="d">{giorniBreve(ev)}{ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:""}</span>}
             </button>))}</div>))}
         </div>}
       </div>}
@@ -1569,11 +1612,11 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
               </div>);})}
             {evs.map((ev)=>{const top=(ev._s/60)*HOUR_H;const height=Math.max(20,((ev._e-ev._s)/60)*HOUR_H-3);
               const ins=conts.some((c)=>c._s<ev._e&&c._e>ev._s)?17:0;
-              const blk=isBlock(ev),mic=isMicro(ev);const drg=(blk||mic)&&!!onDropItem;
-              return (<button key={ev.id} className={`gp-event ${ev.done&&!mic?"done":""} ${blk?"block":""} ${mic?"micro":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
-                draggable={drg} onDragStart={drg?(e)=>{e.dataTransfer.setData(mic?"text/gp-micro":"text/gp-block",ev.id);e.dataTransfer.effectAllowed="move";}:undefined}>
-                <span className="ev-title" style={{color:mic?"#3A2E26":ev.color}}>{blk&&<Icon name="list" size={11}/>}{mic&&<span className="mdot" style={{background:ev.color}}/>}{ev.title}</span>
-                {height>34&&<span className="ev-time">{timeStr(new Date(ev.start))}–{timeStr(new Date(ev.end))}{mic?(ev.tag?" · "+ev.tag:""):(ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:"")}</span>}
+              const blk=isBlock(ev),mic=isMicro(ev),lit=isLItem(ev);const drg=(blk||mic||lit)&&!!onDropItem;
+              return (<button key={ev.id} className={`gp-event ${ev.done&&!mic?"done":""} ${blk?"block":""} ${mic?"micro":""} ${lit?"litem":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
+                draggable={drg} onDragStart={drg?(e)=>{if(lit)e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);else e.dataTransfer.setData(mic?"text/gp-micro":"text/gp-block",ev.id);e.dataTransfer.effectAllowed="move";}:undefined}>
+                <span className="ev-title" style={{color:mic?"#3A2E26":ev.color}}>{blk&&<Icon name="list" size={11}/>}{lit&&(ev.done?"☑ ":"☐ ")}{mic&&<span className="mdot" style={{background:ev.color}}/>}{ev.title}</span>
+                {height>34&&<span className="ev-time">{timeStr(new Date(ev.start))}–{timeStr(new Date(ev.end))}{mic?(ev.tag?" · "+ev.tag:""):lit?" · "+(ev.listName||""):(ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:"")}</span>}
                 {stripHtml(ev.note)&&height>56&&<span className="ev-note">{stripHtml(ev.note)}</span>}
               </button>);})}
           </div>);})}
@@ -1674,10 +1717,14 @@ function GanttView({start,events,bus,buFilter,onNew,onEvent,onToggle}){
 }
 
 /* ---- Sezione Lavoro: calendario + Gantt dedicati ---- */
-function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch,recurring=[],uid,micros=[],onMicro}){
+function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch,recurring=[],uid,micros=[],onMicro,lists=[],onListItem}){
   const [sub,setSub]=useState("planner");          // planner | day | week | month | gantt
   const [recOpen,setRecOpen]=useState(false);
-  const [contOpen,setContOpen]=useState(null);     // contenitore (es. Lavoro 9–18) di cui vedo il riepilogo
+  const [contOpen,setContOpen]=useState(null);
+  const mobileW=useMedia(MOBILE_Q);
+  const [listsSide,setListsSideRaw]=useState(()=>lsGet("gp_lists_side")==="1");
+  const setListsSide=(v)=>{setListsSideRaw(v);lsSet("gp_lists_side",v?"1":"0");};
+  const [listsSheet,setListsSheet]=useState(false);     // contenitore (es. Lavoro 9–18) di cui vedo il riepilogo
   const itemsIn=(c)=>agenda.filter((x)=>(isMicro(x)||isBlock(x))&&new Date(x.start)<new Date(c.end)&&new Date(x.end)>new Date(c.start));
   const summaryOf=(c)=>{const sm=containerSummary(c,itemsIn(c));return sm.logged?`${fmtDur(sm.logged)} / ${fmtDur(sm.total)}`:"tocca per segnare";};
   const microAt=(k,h,m,c)=>{const st=`${pad(h)}:${pad(m)}`;const en=new Date(combine(k,st).getTime()+30*60000);
@@ -1746,6 +1793,7 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
       <div className="gp-worktop">
         <div className="gp-worktitle"><span className="gp-workbadge" style={{background:workColor}}><Icon name="list" size={16} style={{color:"#fff"}}/></span>Planner{workBu?` · ${workBu.name}`:""}</div>
         <div className="gp-worktools">
+          <button className={`gp-btn ${listsSide&&(sub==="day"||sub==="week")&&!mobileW?"solid":"ghost"} sm`} onClick={()=>{if((sub==="day"||sub==="week")&&!mobileW)setListsSide(!listsSide);else setListsSheet(true);}} title="Le tue liste di cose da fare"><Icon name="layers" size={15}/> <span className="hide-sm">Liste{lists.length?` (${lists.length})`:""}</span></button>
           <button className="gp-btn ghost sm" onClick={justDone} title="Segna una cosa che hai appena fatto"><Icon name="check" size={15}/> <span className="hide-sm">Appena fatto</span></button>
           <button className="gp-btn ghost sm" onClick={()=>setRecOpen(true)} title="Scadenze ricorrenti"><Icon name="refresh" size={15}/> <span className="hide-sm">Ricorrenti{recurring.length?` (${recurring.length})`:""}</span></button>
           <button className="gp-btn solid sm" onClick={addWork}><Icon name="plus" size={15}/> <span className="hide-sm">Nuovo</span></button>
@@ -1801,9 +1849,15 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
           <><div className={`gp-calrow gp-fill ${vista.calH?"gp-fissa":""}`} ref={calBox} style={vista.calH?{height:vista.calH}:undefined}>
             <div className="gp-panel gp-fill"><DayWeek days={sub==="day"?[cursor]:weekDays} view={sub} events={agenda} buMap={buMap} onSlot={(k,h,m)=>onNewWithBu(k,h,m,newBuId,60)} onEvent={onEvent} onDropItem={onDropItem}
               hourH={vista.hourH} setHourH={vista.setHourH} apiRef={calApi} containers onSlotIn={microAt} onContainer={setContOpen} summaryOf={summaryOf}/></div>
-            {tray&&<TaskTray noFilter tasks={trayTasks} bus={bus} buMap={buMap} blocksByTask={blocksByTask} onPlan={planHere} onOpen={onEvent} onClose={()=>setTray(false)}/>}
+            {listsSide&&<ListsPanel lists={lists} uid={uid} onOpenItem={onListItem} onClose={()=>setListsSide(false)} day={sub==="day"?cursor:new Date()}/>}
+            {tray&&!listsSide&&<TaskTray noFilter tasks={trayTasks} bus={bus} buMap={buMap} blocksByTask={blocksByTask} onPlan={planHere} onOpen={onEvent} onClose={()=>setTray(false)}/>}
           </div>
           <ManigliaCal boxRef={calBox} setCalH={vista.setCalH}/></>}
+        {listsSheet && ReactDOM.createPortal(<div className="gp-sheet-ov" onClick={()=>setListsSheet(false)}>
+          <div className="gp-sheet" style={{height:"80vh",display:"flex",flexDirection:"column"}} onClick={(e)=>e.stopPropagation()}>
+            <ListsPanel sheet lists={lists} uid={uid} onOpenItem={onListItem} onClose={()=>setListsSheet(false)} day={sub==="day"?cursor:new Date()}/>
+          </div>
+        </div>,document.body)}
         {traySheet && <div className="gp-sheet-ov" onClick={()=>setTraySheet(false)}>
           <div className="gp-sheet" style={{height:"78vh",display:"flex",flexDirection:"column"}} onClick={(e)=>e.stopPropagation()}>
             <TaskTray sheet noFilter tasks={trayTasks} bus={bus} buMap={buMap} blocksByTask={blocksByTask} onPlan={(t)=>{setTraySheet(false);planHere(t);}} onOpen={(t)=>{setTraySheet(false);onEvent(t);}} onClose={()=>setTraySheet(false)}/>
@@ -3014,6 +3068,118 @@ function EventModal({draft,activities,bus,onChange,onClose,onSave,onDelete,block
 }
 
 /* ---- Sessione di lavoro (blocco di un task nel calendario) ---- */
+/* ---- Liste: cose da fare raggruppate, ognuna con giorno e orario facoltativi ---- */
+const lnewId=()=>"li"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+function ldateLabel(it){
+  if(!it.date)return "+ giorno";
+  const d=fromDateKey(it.date),t=startOfDay(new Date());const dd=daysBetween(t,d);
+  const base=dd===0?"Oggi":dd===1?"Domani":dd===-1?"Ieri":`${["dom","lun","mar","mer","gio","ven","sab"][d.getDay()]} ${d.getDate()}${d.getMonth()!==t.getMonth()?" "+MONTHS[d.getMonth()].slice(0,3).toLowerCase():""}`;
+  return base+(it.time?" "+it.time:"");
+}
+function ListsPanel({lists,uid,onOpenItem,onClose,sheet,day}){
+  const [fold,setFoldRaw]=useState(()=>{try{return JSON.parse(lsGet("gp_lists_fold")||"[]");}catch(e){return [];}});
+  const toggleFold=(id)=>setFoldRaw((f)=>{const n=f.includes(id)?f.filter((x)=>x!==id):[...f,id];lsSet("gp_lists_fold",JSON.stringify(n));return n;});
+  const [hideDone,setHideDoneRaw]=useState(()=>lsGet("gp_lists_hide")==="1");
+  const setHideDone=(v)=>{setHideDoneRaw(v);lsSet("gp_lists_hide",v?"1":"0");};
+  const [newName,setNewName]=useState("");
+  const [rename,setRename]=useState(null);   // {id,title}
+  const [menu,setMenu]=useState(null);
+  const [delAsk,setDelAsk]=useState(null);
+  const [adds,setAdds]=useState({});
+  const upd=(l,items)=>db.collection("lists").doc(l.id).update({items});
+  const createList=()=>{const t=newName.trim();if(!t)return;db.collection("lists").add({title:t,color:PALETTE[(lists.length+5)%PALETTE.length],order:Date.now(),items:[],uid,createdAt:Date.now()});setNewName("");};
+  const addItem=(l)=>{const t=(adds[l.id]||"").trim();if(!t)return;upd(l,[...(l.items||[]),{id:lnewId(),text:t,done:false,date:null,time:null,dur:30}]);setAdds((a)=>({...a,[l.id]:""}));};
+  const toggleItem=(l,it)=>upd(l,(l.items||[]).map((x)=>x.id===it.id?{...x,done:!x.done}:x));
+  const cycleColor=(l)=>{const i=PALETTE.indexOf(l.color);db.collection("lists").doc(l.id).update({color:PALETTE[(i+1)%PALETTE.length]});};
+  const saveRename=()=>{if(rename&&rename.title.trim())db.collection("lists").doc(rename.id).update({title:rename.title.trim()});setRename(null);};
+  const allToDay=(l,k)=>upd(l,(l.items||[]).map((x)=>!x.done&&!x.date?{...x,date:k}:x));
+  const clearDone=(l)=>upd(l,(l.items||[]).filter((x)=>!x.done));
+  const todayK=toDateKey(new Date());const dayK=toDateKey(day||new Date());
+  return (
+    <div className={sheet?"":"gp-tray"} style={sheet?{display:"flex",flexDirection:"column",minHeight:0,flex:1}:undefined}>
+      <div className="gp-tray-h"><span className="nm"><Icon name="layers" size={15}/> Liste</span><button className="gp-icon" onClick={onClose}><Icon name="x" size={15}/></button></div>
+      <div className="gp-tray-hint">{sheet?"Tocca il giorno di una voce per metterla in calendario: solo il giorno come promemoria, o anche l'orario.":"Trascina una voce su un orario, o sull'intestazione del giorno per metterla senza orario. Oppure tocca il giorno accanto alla voce."}</div>
+      <div className="gp-ladd" style={{marginBottom:8}}>
+        <input className="gp-input sm" placeholder="Nuova lista… (es. Chiusura dicembre)" value={newName} onChange={(e)=>setNewName(e.target.value)} onKeyDown={(e)=>{if(e.key==="Enter")createList();}}/>
+        <button className="gp-btn solid sm" disabled={!newName.trim()} onClick={createList}><Icon name="plus" size={14}/></button>
+      </div>
+      <label style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:"#8A7A6B",marginBottom:8,cursor:"pointer"}}><input type="checkbox" checked={hideDone} onChange={(e)=>setHideDone(e.target.checked)}/> Nascondi le voci fatte</label>
+      <div className="gp-tray-list" style={{gap:0}}>
+        {lists.length===0&&<div className="gp-tray-empty">Nessuna lista. Creane una qui sopra: per una giornata, un progetto o un periodo.</div>}
+        {lists.map((l)=>{const items=l.items||[];const open=!fold.includes(l.id);const nDone=items.filter((x)=>x.done).length;
+          const shown=[...items.filter((x)=>!x.done),...(hideDone?[]:items.filter((x)=>x.done))];
+          return (<div key={l.id} className="gp-lbox" style={{borderLeft:`4px solid ${l.color||"#8E5B7D"}`}}>
+            <div className="gp-lbox-h" onClick={()=>{if(!rename)toggleFold(l.id);}}>
+              <Icon name={open?"down":"right"} size={13}/>
+              <button className="dot" style={{background:l.color||"#8E5B7D"}} title="Cambia colore" onClick={(e)=>{e.stopPropagation();cycleColor(l);}}/>
+              {rename&&rename.id===l.id
+                ? <input autoFocus value={rename.title} onClick={(e)=>e.stopPropagation()} onChange={(e)=>setRename({...rename,title:e.target.value})} onBlur={saveRename} onKeyDown={(e)=>{if(e.key==="Enter")saveRename();if(e.key==="Escape")setRename(null);}}/>
+                : <span className="nm" onDoubleClick={(e)=>{e.stopPropagation();setRename({id:l.id,title:l.title});}}>{l.title}</span>}
+              <span className="cnt">{nDone}/{items.length}</span>
+              <button className="gp-icon" style={{width:26,height:26}} title="Altro" onClick={(e)=>{e.stopPropagation();setMenu(menu===l.id?null:l.id);setDelAsk(null);}}><Icon name="settings" size={13}/></button>
+            </div>
+            {menu===l.id&&<div className="gp-lmenu">
+              <button className="gp-btn ghost sm" onClick={()=>{setRename({id:l.id,title:l.title});setMenu(null);}}><Icon name="edit" size={12}/> Rinomina</button>
+              <button className="gp-btn ghost sm" onClick={()=>{allToDay(l,dayK);setMenu(null);}} title="Le voci senza giorno vanno sul giorno che stai guardando"><Icon name="calendar" size={12}/> Tutte al {dayK===todayK?"oggi":fromDateKey(dayK).getDate()+"/"+(fromDateKey(dayK).getMonth()+1)}</button>
+              {nDone>0&&<button className="gp-btn ghost sm" onClick={()=>{clearDone(l);setMenu(null);}}>Togli le fatte</button>}
+              {delAsk===l.id
+                ? <button className="gp-btn ghost danger sm" onClick={()=>{db.collection("lists").doc(l.id).delete();setMenu(null);setDelAsk(null);}}><Icon name="trash" size={12}/> Conferma eliminazione</button>
+                : <button className="gp-btn ghost danger sm" onClick={()=>setDelAsk(l.id)}><Icon name="trash" size={12}/> Elimina lista</button>}
+            </div>}
+            {open&&<div className="gp-lbox-b">
+              {shown.map((it)=>{const late=it.date&&!it.done&&it.date<todayK;return (
+                <div key={it.id} className={`gp-litem ${it.done?"done":""}`} draggable={!sheet} onDragStart={(e)=>{e.dataTransfer.setData("text/gp-litem",l.id+"|"+it.id);e.dataTransfer.effectAllowed="move";}}>
+                  <button className={`gp-check sm ${it.done?"on":""}`} onClick={()=>toggleItem(l,it)}>{it.done&&<Icon name="check" size={10} style={{color:"#fff"}}/>}</button>
+                  <button className="tx" onClick={()=>onOpenItem({...it,listId:l.id,origListId:l.id})} title={it.text}>{it.text}</button>
+                  <button className={`gp-ldate ${it.date?"set":""} ${late?"late":""}`} onClick={()=>onOpenItem({...it,listId:l.id,origListId:l.id,date:it.date||dayK,_pick:true})}>{ldateLabel(it)}</button>
+                </div>);})}
+              <div className="gp-ladd">
+                <input className="gp-input sm" placeholder="Aggiungi una voce…" value={adds[l.id]||""} onChange={(e)=>setAdds((a)=>({...a,[l.id]:e.target.value}))} onKeyDown={(e)=>{if(e.key==="Enter")addItem(l);}}/>
+                <button className="gp-btn ghost sm" disabled={!(adds[l.id]||"").trim()} onClick={()=>addItem(l)}><Icon name="plus" size={13}/></button>
+              </div>
+            </div>}
+          </div>);})}
+      </div>
+    </div>
+  );
+}
+function ListItemSheet({draft,lists,onChange,onClose,onSave,onDelete}){
+  const set=(p)=>onChange({...draft,...p});
+  const k0=toDateKey(new Date()),k1=toDateKey(addDays(new Date(),1));
+  const ok=(draft.text||"").trim().length>0;
+  return (
+    <div className="gp-overlay center" onClick={onClose}>
+      <div className="gp-modal" style={{maxWidth:420}} onClick={(e)=>e.stopPropagation()}>
+        <div className="gp-modal-head"><h2><Icon name="check" size={18}/> Voce della lista</h2><button className="gp-icon" onClick={onClose}><Icon name="x"/></button></div>
+        <div className="gp-modal-body">
+          <input className="gp-input" autoFocus={!draft._pick} value={draft.text||""} onChange={(e)=>set({text:e.target.value})} onKeyDown={(e)=>{if(e.key==="Enter"&&ok)onSave(draft);}}/>
+          {lists.length>1&&<><label className="gp-lbl">Lista</label>
+            <select className="gp-select" value={draft.listId} onChange={(e)=>set({listId:e.target.value})}>{lists.map((l)=>(<option key={l.id} value={l.id}>{l.title}</option>))}</select></>}
+          <label className="gp-lbl">Giorno</label>
+          <div className="gp-chips">
+            <button className={`gp-chip ${!draft.date?"on":""}`} onClick={()=>set({date:null,time:null})}>Nessuno</button>
+            <button className={`gp-chip ${draft.date===k0?"on":""}`} onClick={()=>set({date:k0})}>Oggi</button>
+            <button className={`gp-chip ${draft.date===k1?"on":""}`} onClick={()=>set({date:k1})}>Domani</button>
+          </div>
+          {draft.date&&<input className="gp-input" type="date" style={{marginTop:8}} value={draft.date} onChange={(e)=>set({date:e.target.value||null})}/>}
+          {draft.date&&<>
+            <div className={`gp-toggle ${draft.time?"on":""}`} style={{marginTop:12}} onClick={()=>set({time:draft.time?null:"09:00"})}><div className="sw"/><span className="txt">Con orario {draft.time?"":"(senza: resta in alto come promemoria del giorno)"}</span></div>
+            {draft.time&&<div className="gp-row2" style={{marginTop:8}}>
+              <div><label className="gp-lbl">Alle</label><input className="gp-input" type="time" value={draft.time} onChange={(e)=>set({time:e.target.value||"09:00"})}/></div>
+              <div><label className="gp-lbl">Durata</label><select className="gp-select" value={Number(draft.dur)||30} onChange={(e)=>set({dur:Number(e.target.value)})}>{[15,30,45,60,90,120,180].map((m)=>(<option key={m} value={m}>{fmtDur(m)}</option>))}</select></div>
+            </div>}
+          </>}
+          <div className={`gp-toggle ${draft.done?"on":""}`} style={{marginTop:12}} onClick={()=>set({done:!draft.done})}><div className="sw"/><span className="txt">Fatta</span></div>
+        </div>
+        <div className="gp-modal-foot">
+          {draft.id?<button className="gp-btn ghost danger" onClick={()=>onDelete(draft)}><Icon name="trash" size={15}/> Elimina</button>:<span/>}
+          <div className="gp-foot-right"><button className="gp-btn ghost" onClick={onClose}>Annulla</button><button className="gp-btn solid" disabled={!ok} onClick={()=>onSave(draft)}><Icon name="check" size={16}/> Salva</button></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* Micro-attività: titolo, etichetta e orario. In modalità "appena fatto" scegli la durata e si mette prima di adesso. */
 function placeBefore(dateK,endHM,dur,busy){
   let end=combine(dateK,endHM).getTime();const day=fromDateKey(dateK).getTime();
