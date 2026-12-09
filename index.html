@@ -735,6 +735,12 @@
   .gp-event.block{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 6px,transparent 6px 12px)}
   .gp-event.block .ev-title{display:flex;align-items:center;gap:4px}
   .gp-daycol.dropover{background:rgba(199,93,58,.06)}
+  .gp-ghost{position:absolute;left:3px;right:3px;z-index:9;pointer-events:none;border-radius:8px;border:2px dashed #C75D3A;background:rgba(199,93,58,.10);display:flex;align-items:flex-start;padding:2px 6px;box-sizing:border-box;overflow:hidden}
+  .gp-ghost span{font-size:11.5px;font-weight:800;color:#A8482A;background:rgba(255,253,248,.92);border-radius:6px;padding:1px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .gp-ghost.hover{border:1.5px dashed rgba(199,93,58,.55);background:rgba(199,93,58,.05)}
+  .gp-ghost.hover span{font-weight:700;color:#B56A4E;background:none;padding:0}
+  .gp-ghost.select span,.gp-ghost.drop span{white-space:normal;line-height:1.25}
+  .gp-ghost.drop{border-style:solid;background:rgba(199,93,58,.16);box-shadow:0 4px 14px rgba(199,93,58,.18)}
   .gp-plplan{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:#3E7A5B;background:#E4F0E8;border:none;border-radius:7px;padding:3px 7px;cursor:pointer;font-family:inherit}
   .gp-plplan.none{color:#7A6A5C;background:#F1E9DC}
   .gp-blocklist{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
@@ -801,7 +807,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.0";
+const APP_VERSION="2.8.1";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1099,7 +1105,10 @@ const showInPlanner=(e)=>(e.inPlanner===undefined||e.inPlanner===null)?(e.inGant
 const isBlock=(e)=>!!e&&e.kind==="block";
 /* micro-attività: piccole cose fatte durante la giornata, visibili solo nel calendario del Planner */
 const isMicro=(e)=>!!e&&e.kind==="micro";
-const isLItem=(e)=>!!e&&e.kind==="litem";   // voce di una lista, mostrata nel calendario del Planner
+const isLItem=(e)=>!!e&&e.kind==="litem";
+/* cosa si sta trascinando (per mostrare l'anteprima con titolo e orario mentre lo porti sul calendario) */
+let GP_DRAG=null;
+const gpDrag=(info)=>{GP_DRAG=info;};   // voce di una lista, mostrata nel calendario del Planner
 const MICRO_TAGS=["Chiusure","Report","Mail/Call","Riunioni","Altro"];
 const TAG_COLORS=["#5B7DA8","#3E8E8A","#C75D3A","#D9A441","#8E5B7D","#7E9B6E","#B4462F","#6C7A89","#A0703C"];
 const tagColor=(t)=>{if(!t)return "#8A9AAE";let h=7;for(const c of t.toLowerCase())h=(h*31+c.charCodeAt(0))>>>0;return TAG_COLORS[h%TAG_COLORS.length];};
@@ -1486,7 +1495,7 @@ function Scheduler({user}){
       <main className="gp-wrap" ref={wrapRef}>
         {(view==="day"||view==="week") && <>
           <div style={{display:"flex",marginBottom:8}}><ZoomOre hourH={vistaMain.hourH} setHourH={vistaMain.setHourH} onAdatta={()=>calApiMain.current&&calApiMain.current.adatta()}/></div>
-          <div className={`gp-panel gp-fill ${vistaMain.calH?"gp-fissa":""}`} ref={calBoxMain} style={vistaMain.calH?{height:vistaMain.calH}:undefined}><DayWeek days={days} view={view} events={calShown} buMap={buMap} onSlot={newEventAt} onEvent={openEvent} onDropItem={dropOnCalendar}
+          <div className={`gp-panel gp-fill ${vistaMain.calH?"gp-fissa":""}`} ref={calBoxMain} style={vistaMain.calH?{height:vistaMain.calH}:undefined}><DayWeek days={days} view={view} events={calShown} buMap={buMap} onSlot={(k,h,m,dur)=>newEventAt(k,h,m,dur?{dur}:null)} onEvent={openEvent} onDropItem={dropOnCalendar}
             hourH={vistaMain.hourH} setHourH={vistaMain.setHourH} apiRef={calApiMain}/></div>
           <ManigliaCal boxRef={calBoxMain} setCalH={vistaMain.setCalH}/></>}
         {view==="month" &&
@@ -1563,9 +1572,42 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
     const nh=Math.max(ZOOM_MIN,Math.min(ZOOM_MAX,Math.floor((spazio-12)/Math.max(1,a-da))));setHourH(nh);
     requestAnimationFrame(()=>{el.scrollTop=Math.max(0,da*nh-10);});}};
   const [overDay,setOverDay]=useState(null);
-  const slotAt=(e,el)=>{const r=el.getBoundingClientRect();let m=((e.clientY-r.top)/HOUR_H)*60+DAY_START*60;m=Math.max(0,Math.min(23*60+45,Math.round(m/15)*15));return [Math.floor(m/60),m%60];};
+  const minAt=(e,el)=>{const r=el.getBoundingClientRect();const m=((e.clientY-r.top)/HOUR_H)*60+DAY_START*60;return Math.max(0,Math.min(23*60+45,Math.floor(m/15)*15));};
+  const slotAt=(e,el)=>{const m=minAt(e,el);return [Math.floor(m/60),m%60];};
+  /* anteprima: dove finisce quello che stai trascinando, il quarto d'ora sotto il mouse, o l'intervallo che stai disegnando */
+  const [ghost,setGhost]=useState(null);   // {k,m,dur,title,mode:"hover"|"drop"|"select"}
+  const putGhost=(g)=>setGhost((o)=>(o&&g&&o.k===g.k&&o.m===g.m&&o.dur===g.dur&&o.mode===g.mode)?o:g);
+  const selRef=useRef(null);const skipClick=useRef(false);
+  useEffect(()=>{const end=()=>{GP_DRAG=null;setGhost(null);setOverDay(null);};const up=()=>{if(selRef.current){selRef.current=null;setGhost(null);}};document.addEventListener("dragend",end);document.addEventListener("drop",end);window.addEventListener("pointerup",up);return ()=>{document.removeEventListener("dragend",end);document.removeEventListener("drop",end);window.removeEventListener("pointerup",up);};},[]);
+  const vuoto=(t)=>t&&t.classList&&(t.classList.contains("gp-daycol")||t.classList.contains("gp-slot")||t.classList.contains("gp-cont"));
+  const contOf=(t)=>t&&t.classList&&t.classList.contains("gp-cont")?t:null;
+  const colEl=(t)=>t.classList.contains("gp-daycol")?t:t.parentElement;
+  const onMove=(e,k)=>{
+    if(e.pointerType!=="mouse")return;
+    const sel=selRef.current;
+    if(sel){const m=minAt(e,sel.col);const a=Math.min(sel.a,m),b=Math.max(sel.a,m);sel.b=m;putGhost({k:sel.k,m:a,dur:b-a+15,mode:"select",title:sel.cont?"Attività":""});return;}
+    if(!vuoto(e.target)){if(ghost&&ghost.mode==="hover")setGhost(null);return;}
+    putGhost({k,m:minAt(e,colEl(e.target)),dur:contOf(e.target)?30:60,mode:"hover"});
+  };
+  const onDown=(e,k)=>{
+    if(e.pointerType!=="mouse"||e.button!==0||!vuoto(e.target))return;
+    const col=colEl(e.target);const m=minAt(e,col);const c=contOf(e.target);
+    selRef.current={k,col,a:m,b:m,cont:c?c.dataset.cid:null};
+  };
+  const onUp=(e,day)=>{
+    const sel=selRef.current;selRef.current=null;if(!sel)return;
+    if(sel.b===sel.a){setGhost(null);return;}   // semplice clic: ci pensa onClick
+    const a=Math.min(sel.a,sel.b),dur=Math.abs(sel.b-sel.a)+15;skipClick.current=true;setTimeout(()=>{skipClick.current=false;},400);setGhost(null);
+    const k=toDateKey(day);
+    if(sel.cont&&onSlotIn){const c=dayConts(day).find((x)=>x.id===sel.cont);if(c){onSlotIn(k,Math.floor(a/60),a%60,c,dur);return;}}
+    onSlot(k,Math.floor(a/60),a%60,dur);
+  };
+  /* trascinando vicino al bordo alto o basso il calendario scorre da solo */
+  const autoScroll=(e)=>{const el=ref.current;if(!el)return;const r=el.getBoundingClientRect();const z=56;
+    if(e.clientY<r.top+z)el.scrollTop-=Math.ceil((r.top+z-e.clientY)/4);else if(e.clientY>r.bottom-z)el.scrollTop+=Math.ceil((e.clientY-(r.bottom-z))/4);};
   const dragTypes=(e)=>Array.from(e.dataTransfer?.types||[]);
-  const onOver=(e,k)=>{if(!onDropItem)return;const ty=dragTypes(e);if(ty.includes("text/gp-task")||ty.includes("text/gp-block")||ty.includes("text/gp-micro")||ty.includes("text/gp-litem")){e.preventDefault();e.dataTransfer.dropEffect="move";if(overDay!==k)setOverDay(k);}};
+  const onOver=(e,k)=>{if(!onDropItem)return;const ty=dragTypes(e);if(ty.includes("text/gp-task")||ty.includes("text/gp-block")||ty.includes("text/gp-micro")||ty.includes("text/gp-litem")){e.preventDefault();e.dataTransfer.dropEffect="move";if(overDay!==k)setOverDay(k);
+    const col=e.currentTarget;putGhost({k,m:minAt(e,col),dur:(GP_DRAG&&GP_DRAG.dur)||60,title:(GP_DRAG&&GP_DRAG.title)||"",mode:"drop"});}};
   const onDrop=(e,day)=>{if(!onDropItem)return;const t=e.dataTransfer.getData("text/gp-task"),b=e.dataTransfer.getData("text/gp-block"),mi=e.dataTransfer.getData("text/gp-micro"),li=e.dataTransfer.getData("text/gp-litem");setOverDay(null);
     if(!t&&!b&&!mi&&!li)return;e.preventDefault();const [h,m]=slotAt(e,e.currentTarget);onDropItem(t?{type:"task",id:t}:b?{type:"block",id:b}:mi?{type:"micro",id:mi}:{type:"litem",id:li},toDateKey(day),h,m);};
   /* una voce di lista lasciata sull'intestazione del giorno: solo il giorno, senza orario */
@@ -1573,7 +1615,7 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
   const dropHead=(e,day)=>{const li=e.dataTransfer.getData("text/gp-litem");if(!li||!onDropItem)return;e.preventDefault();e.stopPropagation();onDropItem({type:"litem",id:li},toDateKey(day));};
   const hours=Array.from({length:DAY_END-DAY_START},(_,i)=>DAY_START+i);
   useEffect(()=>{if(ref.current)ref.current.scrollTop=(7-DAY_START)*HOUR_H-20;},[view]);
-  const handleClick=(e,day)=>{const r=e.currentTarget.getBoundingClientRect();let m=((e.clientY-r.top)/HOUR_H)*60+DAY_START*60;m=Math.max(0,Math.round(m/15)*15);const h=Math.floor(m/60);if(h>=24)return;onSlot(toDateKey(day),h,m%60);};
+  const handleClick=(e,day)=>{if(skipClick.current){skipClick.current=false;return;}setGhost(null);const m=minAt(e,e.currentTarget);onSlot(toDateKey(day),Math.floor(m/60),m%60);};
   const dayEvents=(day)=>layoutDay(dayRaw(day).filter((ev)=>!(containers&&isContainer(ev))));
   const dayConts=(day)=>containers?dayRaw(day).filter(isContainer):[];
   const dayRaw=(day)=>{const ws=new Date(day);ws.setHours(DAY_START,0,0,0);const we=new Date(day);we.setHours(DAY_END,0,0,0);
@@ -1587,13 +1629,13 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
   const conLunghi=lunghi.some((l)=>l.length);
   const giorniBreve=(ev)=>{const s=new Date(ev.start),e=new Date(ev.end);const f=(d)=>`${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3).toLowerCase()}`;return sameDay(s,e)?`${timeStr(s)}–${timeStr(e)}`:`${f(s)} → ${f(e)}`;};
   return (
-    <div className={`gp-cal ${view==="week"?"wk":""}`} ref={ref}>
+    <div className={`gp-cal ${view==="week"?"wk":""}`} ref={ref} onDragOver={autoScroll} onMouseLeave={()=>{if(!selRef.current)setGhost(null);}}>
       {(view==="week"||conLunghi) && <div className="gp-calhead">
         {view==="week" && <div className="gp-weekhead" style={{gridTemplateColumns:tmpl}}><div/>{days.map((d)=>(<div key={toDateKey(d)} className={`gp-wh ${sameDay(d,new Date())?"today":""}`} onDragOver={overHead} onDrop={(e)=>dropHead(e,d)}><span className="wd">{WEEKDAYS[(d.getDay()+6)%7]}</span><span className="dn">{d.getDate()}</span></div>))}</div>}
         {conLunghi && <div className="gp-allday" style={{gridTemplateColumns:tmpl}}>
           <div className="gp-allday-lbl">più giorni</div>
           {lunghi.map((l,i)=>(<div key={i} className="gp-allday-col" onDragOver={overHead} onDrop={(e)=>dropHead(e,days[i])}>{l.map((ev)=>(
-            <button key={ev.id} className={`gp-allday-ev ${ev.done?"done":""}`} draggable={isLItem(ev)&&!!onDropItem} onDragStart={isLItem(ev)?(e)=>{e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);e.dataTransfer.effectAllowed="move";}:undefined} title={`${ev.title} · ${giorniBreve(ev)}`} style={{background:hexToRgba(ev.color,0.16),borderLeft:`3px solid ${ev.color}`,color:ev.color}} onClick={()=>onEvent(ev)}>
+            <button key={ev.id} className={`gp-allday-ev ${ev.done?"done":""}`} draggable={isLItem(ev)&&!!onDropItem} onDragStart={isLItem(ev)?(e)=>{gpDrag({dur:30,title:ev.title});e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);e.dataTransfer.effectAllowed="move";}:undefined} title={`${ev.title} · ${giorniBreve(ev)}`} style={{background:hexToRgba(ev.color,0.16),borderLeft:`3px solid ${ev.color}`,color:ev.color}} onClick={()=>onEvent(ev)}>
               <span className="t">{isLItem(ev)?(ev.done?"☑ ":"☐ "):""}{ev.title}</span>{isLItem(ev)?(view==="day"&&<span className="d">{ev.listName}</span>):view==="day"&&<span className="d">{giorniBreve(ev)}{ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:""}</span>}
             </button>))}</div>))}
         </div>}
@@ -1601,20 +1643,25 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
       <div className="gp-grid" style={{gridTemplateColumns:tmpl}}>
         <div className="gp-gutter-col">{hours.map((h)=><div key={h} className="gp-hourlabel" style={{height:HOUR_H}}>{h>DAY_START&&<span>{pad(h)}:00</span>}</div>)}</div>
         {days.map((day)=>{const evs=dayEvents(day);const conts=dayConts(day);const now=new Date();const sn=sameDay(day,now);const nt=(minutesInDay(now,day)/60)*HOUR_H;
-          return (<div key={toDateKey(day)} className={`gp-daycol ${overDay===toDateKey(day)?"dropover":""}`} style={{height:(DAY_END-DAY_START)*HOUR_H}} onClick={(e)=>handleClick(e,day)}
-            onDragOver={(e)=>onOver(e,toDateKey(day))} onDragLeave={(e)=>{if(!e.currentTarget.contains(e.relatedTarget))setOverDay(null);}} onDrop={(e)=>onDrop(e,day)}>
+          const dk=toDateKey(day);const gh=ghost&&ghost.k===dk?ghost:null;
+          return (<div key={dk} className={`gp-daycol ${overDay===dk?"dropover":""}`} style={{height:(DAY_END-DAY_START)*HOUR_H}} onClick={(e)=>handleClick(e,day)}
+            onPointerMove={(e)=>onMove(e,dk)} onPointerDown={(e)=>onDown(e,dk)} onPointerUp={(e)=>onUp(e,day)}
+            onDragOver={(e)=>onOver(e,dk)} onDragLeave={(e)=>{if(!e.currentTarget.contains(e.relatedTarget)){setOverDay(null);setGhost(null);}}} onDrop={(e)=>{setGhost(null);onDrop(e,day);}}>
             {hours.map((h)=><div key={h} className="gp-slot" style={{height:HOUR_H}}/>)}
+            {gh&&<div className={`gp-ghost ${gh.mode}`} style={{top:((gh.m-DAY_START*60)/60)*HOUR_H,height:Math.max(16,(gh.dur/60)*HOUR_H-2)}}>
+              <span>{gh.mode==="hover"?`${pad(Math.floor(gh.m/60))}:${pad(gh.m%60)}`:`${gh.title?gh.title+" · ":""}${pad(Math.floor(gh.m/60))}:${pad(gh.m%60)}–${pad(Math.floor(Math.min(1439,gh.m+gh.dur)/60))}:${pad(Math.min(1439,gh.m+gh.dur)%60)}${gh.mode==="select"?" ("+fmtDur(gh.dur)+")":""}`}</span>
+            </div>}
             {sn&&nt>=0&&nt<=(DAY_END-DAY_START)*HOUR_H&&<div className="gp-nowline" style={{top:nt}}><span/></div>}
             {conts.map((c)=>{const top=(c._s/60)*HOUR_H;const height=Math.max(24,((c._e-c._s)/60)*HOUR_H-2);
-              return (<div key={"c"+c.id} className="gp-cont" style={{top,height,background:hexToRgba(c.color,0.08),borderLeft:`3px solid ${c.color}`}} title="Tocca uno spazio libero per segnare un'attività"
-                onClick={(e)=>{e.stopPropagation();const [h,m]=slotAt(e,e.currentTarget.parentElement);onSlotIn?onSlotIn(toDateKey(day),h,m,c):onEvent(c);}}>
+              return (<div key={"c"+c.id} data-cid={c.id} className="gp-cont" style={{top,height,background:hexToRgba(c.color,0.08),borderLeft:`3px solid ${c.color}`}} title="Tocca uno spazio libero per segnare un'attività (o trascina per scegliere l'intervallo)"
+                onClick={(e)=>{e.stopPropagation();if(skipClick.current){skipClick.current=false;return;}setGhost(null);const [h,m]=slotAt(e,e.currentTarget.parentElement);onSlotIn?onSlotIn(toDateKey(day),h,m,c):onEvent(c);}}>
                 <button className="gp-cont-lbl" style={{color:c.color}} title={`${c.title}: riepilogo della giornata`} onClick={(e)=>{e.stopPropagation();onContainer?onContainer(c):onEvent(c);}}>{c.title}{summaryOf?" · "+summaryOf(c):""}</button>
               </div>);})}
             {evs.map((ev)=>{const top=(ev._s/60)*HOUR_H;const height=Math.max(20,((ev._e-ev._s)/60)*HOUR_H-3);
               const ins=conts.some((c)=>c._s<ev._e&&c._e>ev._s)?17:0;
               const blk=isBlock(ev),mic=isMicro(ev),lit=isLItem(ev);const drg=(blk||mic||lit)&&!!onDropItem;
               return (<button key={ev.id} className={`gp-event ${ev.done&&!mic?"done":""} ${blk?"block":""} ${mic?"micro":""} ${lit?"litem":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
-                draggable={drg} onDragStart={drg?(e)=>{if(lit)e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);else e.dataTransfer.setData(mic?"text/gp-micro":"text/gp-block",ev.id);e.dataTransfer.effectAllowed="move";}:undefined}>
+                draggable={drg} onDragStart={drg?(e)=>{gpDrag({dur:Math.max(15,Math.round((new Date(ev.end)-new Date(ev.start))/60000)),title:ev.title});if(lit)e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);else e.dataTransfer.setData(mic?"text/gp-micro":"text/gp-block",ev.id);e.dataTransfer.effectAllowed="move";}:undefined}>
                 <span className="ev-title" style={{color:mic?"#3A2E26":ev.color}}>{blk&&<Icon name="list" size={11}/>}{lit&&(ev.done?"☑ ":"☐ ")}{mic&&<span className="mdot" style={{background:ev.color}}/>}{ev.title}</span>
                 {height>34&&<span className="ev-time">{timeStr(new Date(ev.start))}–{timeStr(new Date(ev.end))}{mic?(ev.tag?" · "+ev.tag:""):lit?" · "+(ev.listName||""):(ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:"")}</span>}
                 {stripHtml(ev.note)&&height>56&&<span className="ev-note">{stripHtml(ev.note)}</span>}
@@ -1727,7 +1774,7 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
   const [listsSheet,setListsSheet]=useState(false);     // contenitore (es. Lavoro 9–18) di cui vedo il riepilogo
   const itemsIn=(c)=>agenda.filter((x)=>(isMicro(x)||isBlock(x))&&new Date(x.start)<new Date(c.end)&&new Date(x.end)>new Date(c.start));
   const summaryOf=(c)=>{const sm=containerSummary(c,itemsIn(c));return sm.logged?`${fmtDur(sm.logged)} / ${fmtDur(sm.total)}`:"tocca per segnare";};
-  const microAt=(k,h,m,c)=>{const st=`${pad(h)}:${pad(m)}`;const en=new Date(combine(k,st).getTime()+30*60000);
+  const microAt=(k,h,m,c,dur=30)=>{const st=`${pad(h)}:${pad(m)}`;const en=new Date(combine(k,st).getTime()+dur*60000);
     onMicro&&onMicro({id:null,title:"",tag:"",buId:(c&&c.buId)||null,date:k,start:st,end:toDateKey(en)===k?timeStr(en):"23:59",mode:"slot"});};
   const justDone=()=>{const now=new Date();const k=toDateKey(now);onMicro&&onMicro({id:null,title:"",tag:"",buId:null,date:k,start:timeStr(new Date(now.getTime()-30*60000)),end:timeStr(now),mode:"now",dur:30});};
   const vista=useVistaCal("pl");
@@ -1847,7 +1894,7 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
           <div className="gp-panel gp-month gp-fill"><MonthView cursor={cursor} events={workCal} buMap={buMap} onDay={(k)=>onNewWithBu(k,9,0,newBuId,60)} onEvent={onEvent}/></div>}
         {(sub==="week"||sub==="day") &&
           <><div className={`gp-calrow gp-fill ${vista.calH?"gp-fissa":""}`} ref={calBox} style={vista.calH?{height:vista.calH}:undefined}>
-            <div className="gp-panel gp-fill"><DayWeek days={sub==="day"?[cursor]:weekDays} view={sub} events={agenda} buMap={buMap} onSlot={(k,h,m)=>onNewWithBu(k,h,m,newBuId,60)} onEvent={onEvent} onDropItem={onDropItem}
+            <div className="gp-panel gp-fill"><DayWeek days={sub==="day"?[cursor]:weekDays} view={sub} events={agenda} buMap={buMap} onSlot={(k,h,m,dur)=>onNewWithBu(k,h,m,newBuId,dur||60)} onEvent={onEvent} onDropItem={onDropItem}
               hourH={vista.hourH} setHourH={vista.setHourH} apiRef={calApi} containers onSlotIn={microAt} onContainer={setContOpen} summaryOf={summaryOf}/></div>
             {listsSide&&<ListsPanel lists={lists} uid={uid} onOpenItem={onListItem} onClose={()=>setListsSide(false)} day={sub==="day"?cursor:new Date()}/>}
             {tray&&!listsSide&&<TaskTray noFilter tasks={trayTasks} bus={bus} buMap={buMap} blocksByTask={blocksByTask} onPlan={planHere} onOpen={onEvent} onClose={()=>setTray(false)}/>}
@@ -3128,7 +3175,7 @@ function ListsPanel({lists,uid,onOpenItem,onClose,sheet,day}){
             </div>}
             {open&&<div className="gp-lbox-b">
               {shown.map((it)=>{const late=it.date&&!it.done&&it.date<todayK;return (
-                <div key={it.id} className={`gp-litem ${it.done?"done":""}`} draggable={!sheet} onDragStart={(e)=>{e.dataTransfer.setData("text/gp-litem",l.id+"|"+it.id);e.dataTransfer.effectAllowed="move";}}>
+                <div key={it.id} className={`gp-litem ${it.done?"done":""}`} draggable={!sheet} onDragStart={(e)=>{gpDrag({dur:it.time?(Number(it.dur)||30):30,title:it.text});e.dataTransfer.setData("text/gp-litem",l.id+"|"+it.id);e.dataTransfer.effectAllowed="move";}}>
                   <button className={`gp-check sm ${it.done?"on":""}`} onClick={()=>toggleItem(l,it)}>{it.done&&<Icon name="check" size={10} style={{color:"#fff"}}/>}</button>
                   <button className="tx" onClick={()=>onOpenItem({...it,listId:l.id,origListId:l.id})} title={it.text}>{it.text}</button>
                   <button className={`gp-ldate ${it.date?"set":""} ${late?"late":""}`} onClick={()=>onOpenItem({...it,listId:l.id,origListId:l.id,date:it.date||dayK,_pick:true})}>{ldateLabel(it)}</button>
@@ -3334,7 +3381,7 @@ function TaskTray({tasks,bus,buMap,blocksByTask,onPlan,onOpen,onClose,sheet,noFi
         {list.length===0&&<div className="gp-tray-empty">Nessun task aperto qui.</div>}
         {list.map((t)=>{const bl=blocksByTask[t.id]||[];const di=dueInfo(t.end);const bu=t.buId&&buMap[t.buId];
           return (<button key={t.id} className="gp-tray-item" style={{borderLeftColor:t.color}} draggable={!sheet}
-            onDragStart={(e)=>{e.dataTransfer.setData("text/gp-task",t.id);e.dataTransfer.effectAllowed="move";}}
+            onDragStart={(e)=>{gpDrag({dur:60,title:t.title});e.dataTransfer.setData("text/gp-task",t.id);e.dataTransfer.effectAllowed="move";}}
             onClick={()=>onPlan(t)} onDoubleClick={()=>onOpen(t)} title="Trascina nel calendario o clicca per pianificare">
             <span className="t">{t.title}</span>
             <span className="m">{bu&&<span>{bu.name}</span>}<span>{di.date} · {di.phrase}</span>{t.prio&&<span>· {{alta:"Alta",media:"Media",bassa:"Bassa"}[t.prio]}</span>}{bl.length>0&&<span className="pl">· {fmtDur(blockMinutes(bl))} pianificate</span>}</span>
