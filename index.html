@@ -764,7 +764,9 @@
   @keyframes gpShake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
   .gp-pin-keys{display:grid;grid-template-columns:repeat(3,70px);gap:12px;justify-content:center}
   .gp-pin-keys button{height:70px;border-radius:50%;border:1px solid #E4D7C2;background:#FFFDF8;font-size:24px;color:#3A2E26;cursor:pointer;font-family:inherit;touch-action:manipulation}
-  .gp-pin-keys button:active{background:#F6E3D9}
+  .gp-pin-keys button:active,.gp-pin-keys button.pr{background:#F6E3D9;transform:scale(.94)}
+  .gp-pin-keys button{transition:transform .08s,background .08s;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .gp-lock{touch-action:manipulation;-webkit-user-select:none;user-select:none}
   .gp-pin-keys button.void{border:0;background:none;cursor:default}
   .gp-pin-keys button.txt{font-size:13px;border:0;background:none;color:#C75D3A;font-weight:700}
   .gp-lock-msg{min-height:20px;color:#A94442;font-size:13px;margin:-10px 0 12px}
@@ -807,7 +809,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.1";
+const APP_VERSION="2.8.2";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -887,18 +889,34 @@ async function pinOk(cfg,pin){return !!(cfg&&cfg.pin&&await sha256hex(cfg.pin.sa
 async function pinMake(pin){const salt=hexOf(crypto.getRandomValues(new Uint8Array(16)));return {salt,hash:await sha256hex(salt+":"+pin),len:pin.length};}
 
 function PinPad({length,onDone,err,disabled}){
+  /* Tastierino pensato per iPhone: la cifra entra appena il dito tocca il tasto (non al rilascio),
+     i tocchi rapidi non si perdono e, mentre il PIN viene controllato, i tocchi in più vengono ignorati. */
   const [digits,setDigits]=useState("");
-  useEffect(()=>{if(err)setDigits("");},[err]);
-  const press=(c)=>{if(disabled)return;setDigits((p)=>{const n=(p+c).slice(0,length);if(n.length===length)setTimeout(()=>{onDone(n);setDigits("");},120);return n;});};
-  const back=()=>setDigits((p)=>p.slice(0,-1));
+  const [pressed,setPressed]=useState(null);
+  const buf=useRef("");const busy=useRef(false);const lastPtr=useRef(0);
+  const reset=()=>{buf.current="";setDigits("");};
+  useEffect(()=>{if(err)reset();},[err]);
+  const flash=(c)=>{setPressed(c);setTimeout(()=>setPressed((x)=>x===c?null:x),130);};
+  const press=(c)=>{
+    if(disabled||busy.current||buf.current.length>=length)return;
+    buf.current+=c;setDigits(buf.current);flash(c);
+    if(buf.current.length===length){
+      busy.current=true;const n=buf.current;
+      setTimeout(async()=>{try{await onDone(n);}finally{reset();setTimeout(()=>{busy.current=false;},250);}},90);   // dopo un errore ignoro per un attimo i tocchi "avanzati"
+    }
+  };
+  const back=()=>{if(busy.current)return;buf.current=buf.current.slice(0,-1);setDigits(buf.current);flash("del");};
+  const down=(fn)=>(e)=>{e.preventDefault();lastPtr.current=Date.now();fn();};
+  const click=(fn)=>()=>{if(Date.now()-lastPtr.current<600)return;fn();};   // tastiera / accessibilità
   useEffect(()=>{const k=(e)=>{if(/^[0-9]$/.test(e.key))press(e.key);else if(e.key==="Backspace")back();};document.addEventListener("keydown",k);return ()=>document.removeEventListener("keydown",k);});
+  const key=(c)=><button key={c} className={pressed===c?"pr":""} onPointerDown={down(()=>press(c))} onClick={click(()=>press(c))} onContextMenu={(e)=>e.preventDefault()}>{c}</button>;
   return (<>
     <div className={`gp-pin-dots ${err?"err":""}`} key={err}>{Array.from({length}).map((_,i)=><span key={i} className={i<digits.length?"on":""}/>)}</div>
     <div className="gp-pin-keys">
-      {["1","2","3","4","5","6","7","8","9"].map((c)=><button key={c} onClick={()=>press(c)}>{c}</button>)}
+      {["1","2","3","4","5","6","7","8","9"].map(key)}
       <button className="void" tabIndex={-1}/>
-      <button onClick={()=>press("0")}>0</button>
-      <button className="txt" onClick={back}>Cancella</button>
+      {key("0")}
+      <button className={`txt ${pressed==="del"?"pr":""}`} onPointerDown={down(back)} onClick={click(back)}>Cancella</button>
     </div>
   </>);
 }
