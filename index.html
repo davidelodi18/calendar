@@ -121,6 +121,12 @@
   .gp-event{position:absolute;z-index:6;border:none;border-radius:8px;padding:5px 8px;cursor:pointer;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;transition:.12s;box-shadow:0 1px 3px rgba(90,74,61,.1);font-family:inherit}
   .gp-event:hover{filter:brightness(.97);box-shadow:0 3px 9px rgba(90,74,61,.18);z-index:9}
   .gp-event.done{opacity:.55}
+  .gp-event.haschk{padding-right:22px}
+  .ev-check{position:absolute;top:4px;right:4px;width:16px;height:16px;border-radius:50%;border:1.8px solid currentColor;background:rgba(255,253,248,.85);display:grid;place-items:center;cursor:pointer;opacity:.75;transition:.12s}
+  .ev-check:hover{opacity:1;transform:scale(1.12)}
+  .ev-check.on{opacity:1}
+  .ev-check.on svg{display:block}
+  .ev-check svg{display:none}
   .gp-event.done .ev-title{text-decoration:line-through}
   .ev-title{font-size:12.5px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
   .ev-time{font-size:10.5px;font-weight:700;color:#7A6A5C;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
@@ -590,6 +596,8 @@
     .gp-wh .wd{font-size:9.5px;letter-spacing:0}
     .gp-wh .dn{width:24px;height:24px;font-size:13px}
     .gp-event{padding:3px 4px;border-radius:6px}
+    .gp-event.haschk{padding-right:18px}
+    .ev-check{width:14px;height:14px;top:3px;right:3px}
     .ev-title{font-size:11px}
     .ev-time,.ev-note{font-size:9.5px}
     .gp-cal.wk .gp-event{padding:3px 3px}
@@ -809,7 +817,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.2";
+const APP_VERSION="2.8.3";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1391,6 +1399,7 @@ function Scheduler({user}){
     else updItems(d.listId,(its)=>its.some((x)=>x.id===it.id)?its.map((x)=>x.id===it.id?it:x):[...its,it]);
     setItemEdit(null);
   };
+  const toggleAny=(ev)=>{if(isLItem(ev))return updItems(ev.listId,(its)=>its.map((x)=>x.id===ev.itemId?{...x,done:!x.done}:x));if(isBlock(ev))return db.collection("events").doc(ev.id).update({done:!ev.done});toggleDone(ev);};
   const deleteLItem=(d)=>{updItems(d.origListId||d.listId,(its)=>its.filter((x)=>x.id!==d.id));setItemEdit(null);};
   const openMicro=(m)=>{const s=new Date(m.start),e=new Date(m.end);setMicroEdit({id:m.id,title:m.title||"",tag:m.tag||"",buId:m.buId||null,date:toDateKey(s),start:timeStr(s),end:timeStr(e),mode:"edit"});};
   const saveMicro=(d)=>{
@@ -1513,7 +1522,7 @@ function Scheduler({user}){
       <main className="gp-wrap" ref={wrapRef}>
         {(view==="day"||view==="week") && <>
           <div style={{display:"flex",marginBottom:8}}><ZoomOre hourH={vistaMain.hourH} setHourH={vistaMain.setHourH} onAdatta={()=>calApiMain.current&&calApiMain.current.adatta()}/></div>
-          <div className={`gp-panel gp-fill ${vistaMain.calH?"gp-fissa":""}`} ref={calBoxMain} style={vistaMain.calH?{height:vistaMain.calH}:undefined}><DayWeek days={days} view={view} events={calShown} buMap={buMap} onSlot={(k,h,m,dur)=>newEventAt(k,h,m,dur?{dur}:null)} onEvent={openEvent} onDropItem={dropOnCalendar}
+          <div className={`gp-panel gp-fill ${vistaMain.calH?"gp-fissa":""}`} ref={calBoxMain} style={vistaMain.calH?{height:vistaMain.calH}:undefined}><DayWeek days={days} view={view} events={calShown} buMap={buMap} onSlot={(k,h,m,dur)=>newEventAt(k,h,m,dur?{dur}:null)} onToggle={toggleAny} onEvent={openEvent} onDropItem={dropOnCalendar}
             hourH={vistaMain.hourH} setHourH={vistaMain.setHourH} apiRef={calApiMain}/></div>
           <ManigliaCal boxRef={calBoxMain} setCalH={vistaMain.setCalH}/></>}
         {view==="month" &&
@@ -1522,7 +1531,7 @@ function Scheduler({user}){
           <GanttView start={ganttStart} events={shown.filter((e)=>e.inGantt!==false)} bus={bus} buFilter={buFilter} onNew={()=>newEventAt(toDateKey(new Date()),9)} onEvent={openEvent} onToggle={toggleDone}/>}
         {view==="lavoro" &&
           <WorkView events={tasks} blocks={blocks} blocksByTask={blocksByTask} onPlan={(t,k)=>planTask(t,k)} onDropItem={dropOnCalendar}
-            agenda={[...tasks.filter((e)=>e.inCalendar!==false),...blocks,...micros,...litems]} micros={micros} onMicro={setMicroEdit} lists={lists} onListItem={setItemEdit} bus={bus} buMap={buMap} workBuId={workBuId} setWorkBuId={setWorkBuId} onEvent={openEvent} onToggle={toggleDone} onNewWithBu={newEventWithBu} onManageBu={()=>setManage("bu")} onPatch={patchEvent} recurring={recurring} uid={user.uid}/>}
+            agenda={[...tasks.filter((e)=>e.inCalendar!==false),...blocks,...micros,...litems]} toggleAny={toggleAny} micros={micros} onMicro={setMicroEdit} lists={lists} onListItem={setItemEdit} bus={bus} buMap={buMap} workBuId={workBuId} setWorkBuId={setWorkBuId} onEvent={openEvent} onToggle={toggleDone} onNewWithBu={newEventWithBu} onManageBu={()=>setManage("bu")} onPatch={patchEvent} recurring={recurring} uid={user.uid}/>}
         {view==="archive" &&
           <ArchiveView events={shown.filter((e)=>e.done)} buMap={buMap} onEvent={openEvent} onToggle={toggleDone} onDelete={deleteEvent}/>}
         {view==="priority" &&
@@ -1567,7 +1576,7 @@ function Scheduler({user}){
 }
 
 /* ---- Giorno / Settimana ---- */
-function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHourH,apiRef,containers=false,onSlotIn,onContainer,summaryOf}){
+function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHourH,apiRef,containers=false,onSlotIn,onContainer,summaryOf,onToggle}){
   const ref=useRef(null);
   /* le 24 ore riempiono sempre almeno tutto il riquadro: niente spazio vuoto sotto le 23 */
   const [disp,setDisp]=useState(0);
@@ -1677,10 +1686,12 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
               </div>);})}
             {evs.map((ev)=>{const top=(ev._s/60)*HOUR_H;const height=Math.max(20,((ev._e-ev._s)/60)*HOUR_H-3);
               const ins=conts.some((c)=>c._s<ev._e&&c._e>ev._s)?17:0;
-              const blk=isBlock(ev),mic=isMicro(ev),lit=isLItem(ev);const drg=(blk||mic||lit)&&!!onDropItem;
-              return (<button key={ev.id} className={`gp-event ${ev.done&&!mic?"done":""} ${blk?"block":""} ${mic?"micro":""} ${lit?"litem":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
+              const blk=isBlock(ev),mic=isMicro(ev),lit=isLItem(ev);const drg=(blk||mic||lit)&&!!onDropItem;const chk=!!onToggle&&!mic;
+              return (<button key={ev.id} className={`gp-event ${ev.done&&!mic?"done":""} ${blk?"block":""} ${mic?"micro":""} ${lit?"litem":""} ${chk?"haschk":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
                 draggable={drg} onDragStart={drg?(e)=>{gpDrag({dur:Math.max(15,Math.round((new Date(ev.end)-new Date(ev.start))/60000)),title:ev.title});if(lit)e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);else e.dataTransfer.setData(mic?"text/gp-micro":"text/gp-block",ev.id);e.dataTransfer.effectAllowed="move";}:undefined}>
-                <span className="ev-title" style={{color:mic?"#3A2E26":ev.color}}>{blk&&<Icon name="list" size={11}/>}{lit&&(ev.done?"☑ ":"☐ ")}{mic&&<span className="mdot" style={{background:ev.color}}/>}{ev.title}</span>
+                {chk&&<span className={`ev-check ${ev.done?"on":""}`} role="checkbox" aria-checked={!!ev.done} title={ev.done?"Segna da fare":"Segna come fatto"} style={{color:ev.color,background:ev.done?ev.color:undefined}}
+                  onPointerDown={(e)=>e.stopPropagation()} onMouseDown={(e)=>e.stopPropagation()} onClick={(e)=>{e.stopPropagation();e.preventDefault();onToggle(ev);}}><Icon name="check" size={10} style={{color:"#fff"}}/></span>}
+                <span className="ev-title" style={{color:mic?"#3A2E26":ev.color}}>{blk&&<Icon name="list" size={11}/>}{lit&&!chk&&(ev.done?"☑ ":"☐ ")}{mic&&<span className="mdot" style={{background:ev.color}}/>}{ev.title}</span>
                 {height>34&&<span className="ev-time">{timeStr(new Date(ev.start))}–{timeStr(new Date(ev.end))}{mic?(ev.tag?" · "+ev.tag:""):lit?" · "+(ev.listName||""):(ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:"")}</span>}
                 {stripHtml(ev.note)&&height>56&&<span className="ev-note">{stripHtml(ev.note)}</span>}
               </button>);})}
@@ -1782,7 +1793,7 @@ function GanttView({start,events,bus,buFilter,onNew,onEvent,onToggle}){
 }
 
 /* ---- Sezione Lavoro: calendario + Gantt dedicati ---- */
-function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch,recurring=[],uid,micros=[],onMicro,lists=[],onListItem}){
+function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch,recurring=[],uid,micros=[],onMicro,lists=[],onListItem,toggleAny}){
   const [sub,setSub]=useState("planner");          // planner | day | week | month | gantt
   const [recOpen,setRecOpen]=useState(false);
   const [contOpen,setContOpen]=useState(null);
@@ -1913,7 +1924,7 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
         {(sub==="week"||sub==="day") &&
           <><div className={`gp-calrow gp-fill ${vista.calH?"gp-fissa":""}`} ref={calBox} style={vista.calH?{height:vista.calH}:undefined}>
             <div className="gp-panel gp-fill"><DayWeek days={sub==="day"?[cursor]:weekDays} view={sub} events={agenda} buMap={buMap} onSlot={(k,h,m,dur)=>onNewWithBu(k,h,m,newBuId,dur||60)} onEvent={onEvent} onDropItem={onDropItem}
-              hourH={vista.hourH} setHourH={vista.setHourH} apiRef={calApi} containers onSlotIn={microAt} onContainer={setContOpen} summaryOf={summaryOf}/></div>
+              hourH={vista.hourH} setHourH={vista.setHourH} apiRef={calApi} onToggle={toggleAny||onToggle} containers onSlotIn={microAt} onContainer={setContOpen} summaryOf={summaryOf}/></div>
             {listsSide&&<ListsPanel lists={lists} uid={uid} onOpenItem={onListItem} onClose={()=>setListsSide(false)} day={sub==="day"?cursor:new Date()}/>}
             {tray&&!listsSide&&<TaskTray noFilter tasks={trayTasks} bus={bus} buMap={buMap} blocksByTask={blocksByTask} onPlan={planHere} onOpen={onEvent} onClose={()=>setTray(false)}/>}
           </div>
