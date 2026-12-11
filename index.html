@@ -817,7 +817,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.3";
+const APP_VERSION="2.8.4";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1399,13 +1399,13 @@ function Scheduler({user}){
     else updItems(d.listId,(its)=>its.some((x)=>x.id===it.id)?its.map((x)=>x.id===it.id?it:x):[...its,it]);
     setItemEdit(null);
   };
-  const toggleAny=(ev)=>{if(isLItem(ev))return updItems(ev.listId,(its)=>its.map((x)=>x.id===ev.itemId?{...x,done:!x.done}:x));if(isBlock(ev))return db.collection("events").doc(ev.id).update({done:!ev.done});toggleDone(ev);};
+  const toggleAny=(ev)=>{if(isMicro(ev))db.collection("events").doc(ev.id).update({fatto:!ev.fatto});};
   const deleteLItem=(d)=>{updItems(d.origListId||d.listId,(its)=>its.filter((x)=>x.id!==d.id));setItemEdit(null);};
-  const openMicro=(m)=>{const s=new Date(m.start),e=new Date(m.end);setMicroEdit({id:m.id,title:m.title||"",tag:m.tag||"",buId:m.buId||null,date:toDateKey(s),start:timeStr(s),end:timeStr(e),mode:"edit"});};
+  const openMicro=(m)=>{const s=new Date(m.start),e=new Date(m.end);setMicroEdit({id:m.id,title:m.title||"",tag:m.tag||"",buId:m.buId||null,date:toDateKey(s),start:timeStr(s),end:timeStr(e),mode:"edit",fatto:!!m.fatto});};
   const saveMicro=(d)=>{
     const t=(d.title||"").trim();if(!t)return;
     const start=combine(d.date,d.start);let end=combine(d.date,d.end);if(end<=start)end=new Date(start.getTime()+15*60000);
-    const p={kind:"micro",title:t,tag:(d.tag||"").trim(),buId:d.buId||null,note:"",done:true,inCalendar:true,inGantt:false,inPlanner:false,notify:false,start:start.toISOString(),end:end.toISOString(),uid:user.uid};
+    const p={kind:"micro",title:t,tag:(d.tag||"").trim(),buId:d.buId||null,note:"",done:true,fatto:d.fatto!==undefined?!!d.fatto:d.mode==="now",inCalendar:true,inGantt:false,inPlanner:false,notify:false,start:start.toISOString(),end:end.toISOString(),uid:user.uid};
     d.id?db.collection("events").doc(d.id).set(p,{merge:true}):db.collection("events").add(p);
     setMicroEdit(null);
   };
@@ -1686,10 +1686,10 @@ function DayWeek({days,view,events,buMap,onSlot,onEvent,onDropItem,hourH,setHour
               </div>);})}
             {evs.map((ev)=>{const top=(ev._s/60)*HOUR_H;const height=Math.max(20,((ev._e-ev._s)/60)*HOUR_H-3);
               const ins=conts.some((c)=>c._s<ev._e&&c._e>ev._s)?17:0;
-              const blk=isBlock(ev),mic=isMicro(ev),lit=isLItem(ev);const drg=(blk||mic||lit)&&!!onDropItem;const chk=!!onToggle&&!mic;
-              return (<button key={ev.id} className={`gp-event ${ev.done&&!mic?"done":""} ${blk?"block":""} ${mic?"micro":""} ${lit?"litem":""} ${chk?"haschk":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
+              const blk=isBlock(ev),mic=isMicro(ev),lit=isLItem(ev);const drg=(blk||mic||lit)&&!!onDropItem;const chk=!!onToggle&&mic;const fatto=!!ev.fatto;
+              return (<button key={ev.id} className={`gp-event ${(mic?fatto:ev.done)?"done":""} ${blk?"block":""} ${mic?"micro":""} ${lit?"litem":""} ${chk?"haschk":""}`} style={{top,height,left:`calc(${ins}px + (100% - ${ins}px) * ${ev._lane/ev._cols} + 3px)`,width:`calc((100% - ${ins}px) / ${ev._cols} - 6px)`,background:hexToRgba(ev.color,mic?0.2:0.16),borderLeft:`3px solid ${ev.color}`}} onClick={(e)=>{e.stopPropagation();onEvent(ev);}}
                 draggable={drg} onDragStart={drg?(e)=>{gpDrag({dur:Math.max(15,Math.round((new Date(ev.end)-new Date(ev.start))/60000)),title:ev.title});if(lit)e.dataTransfer.setData("text/gp-litem",ev.listId+"|"+ev.itemId);else e.dataTransfer.setData(mic?"text/gp-micro":"text/gp-block",ev.id);e.dataTransfer.effectAllowed="move";}:undefined}>
-                {chk&&<span className={`ev-check ${ev.done?"on":""}`} role="checkbox" aria-checked={!!ev.done} title={ev.done?"Segna da fare":"Segna come fatto"} style={{color:ev.color,background:ev.done?ev.color:undefined}}
+                {chk&&<span className={`ev-check ${fatto?"on":""}`} role="checkbox" aria-checked={fatto} title={fatto?"Segna da fare":"Segna come fatta"} style={{color:ev.color,background:fatto?ev.color:undefined}}
                   onPointerDown={(e)=>e.stopPropagation()} onMouseDown={(e)=>e.stopPropagation()} onClick={(e)=>{e.stopPropagation();e.preventDefault();onToggle(ev);}}><Icon name="check" size={10} style={{color:"#fff"}}/></span>}
                 <span className="ev-title" style={{color:mic?"#3A2E26":ev.color}}>{blk&&<Icon name="list" size={11}/>}{lit&&!chk&&(ev.done?"☑ ":"☐ ")}{mic&&<span className="mdot" style={{background:ev.color}}/>}{ev.title}</span>
                 {height>34&&<span className="ev-time">{timeStr(new Date(ev.start))}–{timeStr(new Date(ev.end))}{mic?(ev.tag?" · "+ev.tag:""):lit?" · "+(ev.listName||""):(ev.buId&&buMap[ev.buId]?" · "+buMap[ev.buId].name:"")}</span>}
@@ -3303,6 +3303,7 @@ function MicroSheet({draft,onChange,onClose,onSave,onDelete,busy=[],tags=[],onNo
             <div><label className="gp-lbl">Alle</label><input className="gp-input" type="time" value={draft.end} onChange={(e)=>set({end:e.target.value})}/></div>
           </div>
           {!nowMode&&<><label className="gp-lbl">Giorno</label><input className="gp-input" type="date" value={draft.date} onChange={(e)=>set({date:e.target.value})}/></>}
+          <div className={`gp-toggle ${(draft.fatto!==undefined?draft.fatto:nowMode)?"on":""}`} style={{marginTop:12}} onClick={()=>set({fatto:!(draft.fatto!==undefined?draft.fatto:nowMode)})}><div className="sw"/><span className="txt">Fatta</span></div>
           <p className="gp-nt-p" style={{marginTop:10}}>Le attività si vedono solo nel calendario del Planner: niente notifiche, e non finiscono nella lista dei task.{!draft.id&&onNormal?<> Ti serviva un impegno vero? <a href="#" onClick={(e)=>{e.preventDefault();onNormal(draft);}}>Crea un impegno normale</a>.</>:null}</p>
         </div>
         <div className="gp-modal-foot">
