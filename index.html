@@ -376,6 +376,13 @@
   .gp-chip.on{color:#3A2E26}
   .gp-chip .dot{width:9px;height:9px;border-radius:50%}
   .gp-swatches{display:flex;flex-wrap:wrap;gap:8px}
+  .gp-sw.sm{width:100%;height:26px;border-radius:7px}
+  .gp-swgrid{display:grid;grid-template-columns:repeat(11,1fr);grid-auto-flow:column;grid-template-rows:repeat(4,26px);gap:5px;margin-top:8px}
+  .gp-swmore{margin-top:8px;background:none;border:none;color:#8A7A6B;font-weight:800;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:2px 0;font-family:inherit}
+  .gp-swmore:hover{color:#C75D3A}
+  .gp-swpick{position:relative;overflow:hidden}
+  .gp-swpick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:none;padding:0}
+  .gp-swpick span{color:#fff;font-weight:900;font-size:17px;text-shadow:0 1px 3px rgba(0,0,0,.35);pointer-events:none}
   .gp-sw{width:30px;height:30px;border-radius:9px;border:2px solid transparent;cursor:pointer;display:grid;place-items:center;transition:.12s}
   .gp-sw:hover{transform:scale(1.1)}
   .gp-sw.on{border-color:#3A2E26;transform:scale(1.08)}
@@ -817,7 +824,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.4";
+const APP_VERSION="2.8.5";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -3421,7 +3428,39 @@ function TaskTray({tasks,bus,buMap,blocksByTask,onPlan,onOpen,onClose,sheet,noFi
   );
 }
 
-function Swatches({value,onPick}){return (<div className="gp-swatches">{PALETTE.map((c)=>(<button key={c} className={`gp-sw ${value===c?"on":""}`} style={{background:c}} onClick={()=>onPick(c)}>{value===c&&<Icon name="check" size={13} style={{color:"#fff"}}/>}</button>))}</div>);}
+/* Scelta colore: i colori di base, una tavolozza più ampia (tinte in tre toni) e il selettore libero del telefono/computer */
+const PALETTE_MORE=[
+  "#F2B8A8","#E8846A","#B83A26","#7A2416",
+  "#F4C9A0","#E9A35A","#C9762A","#8A4C14",
+  "#F3DE9A","#E6C23F","#B8952A","#7A6414",
+  "#D8E3A6","#AFC46A","#7E9640","#4F6224",
+  "#B8DDBE","#74B886","#3F8A58","#255A38",
+  "#A9DCD6","#5FB5AC","#2F8079","#1A524E",
+  "#AFD3EC","#6AA8D6","#3A72A8","#22466E",
+  "#BFC4EC","#8A92D6","#5660A8","#343A72",
+  "#D6BCE6","#AE84CC","#7E4FA0","#52306C",
+  "#EDB9D6","#D67CAE","#A8467E","#702A52",
+  "#E3DDD6","#B4ABA2","#7D736A","#3F3832"];
+const isLight=(hex)=>{const h=(hex||"").replace("#","");if(h.length<6)return false;const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);return (r*299+g*587+b*114)/1000>170;};
+function Swatches({value,onPick}){
+  const v=(value||"").toUpperCase();
+  const inMore=PALETTE_MORE.some((c)=>c.toUpperCase()===v);
+  const inBase=PALETTE.some((c)=>c.toUpperCase()===v);
+  const [more,setMore]=useState(inMore||(!!value&&!inBase));
+  const sw=(c,small)=>{const on=c.toUpperCase()===v;return (<button key={c} type="button" className={`gp-sw ${small?"sm":""} ${on?"on":""}`} style={{background:c}} onClick={()=>onPick(c)} title={c}>{on&&<Icon name="check" size={small?11:13} style={{color:isLight(c)?"#3A2E26":"#fff"}}/>}</button>);};
+  return (<div>
+    <div className="gp-swatches">
+      {PALETTE.map((c)=>sw(c,false))}
+      {!!value&&!inBase&&!inMore&&sw(value,false)}
+      <label className="gp-sw gp-swpick" title="Scegli un colore qualsiasi" style={{background:"conic-gradient(#E8846A,#E6C23F,#74B886,#5FB5AC,#6AA8D6,#AE84CC,#D67CAE,#E8846A)"}}>
+        <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(value||"")?value:"#C75D3A"} onChange={(e)=>onPick(e.target.value.toUpperCase())}/>
+        <span>+</span>
+      </label>
+    </div>
+    <button type="button" className="gp-swmore" onClick={()=>setMore(!more)}><Icon name={more?"down":"right"} size={12}/> {more?"Meno colori":"Altri colori"}</button>
+    {more&&<div className="gp-swgrid">{PALETTE_MORE.map((c)=>sw(c,true))}</div>}
+  </div>);
+}
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
 </script>
