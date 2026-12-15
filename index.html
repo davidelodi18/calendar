@@ -824,7 +824,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.5";
+const APP_VERSION="2.8.6";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1134,7 +1134,8 @@ const DEFAULT_ACTIVITIES=[{name:"Lavoro",color:"#5B7DA8",dur:480},{name:"Studio"
 const DEFAULT_BUS=[{name:"TDP",color:"#C75D3A"},{name:"Personal",color:"#7E9B6E"},{name:"Lavoro",color:"#5B7DA8"}];
 function detectWorkBu(bus){const w=bus.find((b)=>/lavoro|work|ufficio|italcer/i.test(b.name));return (w||bus[0]||null)?.id ?? null;}
 /* inPlanner è un campo nuovo: per gli eventi vecchi eredita il flag Gantt */
-const showInPlanner=(e)=>(e.inPlanner===undefined||e.inPlanner===null)?(e.inGantt!==false):(e.inPlanner!==false);
+// il blocco "Lavoro 9–18" (contenitore della giornata) non è un task: non compare mai nella lista del Planner
+const showInPlanner=(e)=>{if(isContainer(e))return false;return (e.inPlanner===undefined||e.inPlanner===null)?(e.inGantt!==false):(e.inPlanner!==false);};
 const isBlock=(e)=>!!e&&e.kind==="block";
 /* micro-attività: piccole cose fatte durante la giornata, visibili solo nel calendario del Planner */
 const isMicro=(e)=>!!e&&e.kind==="micro";
