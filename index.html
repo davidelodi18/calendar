@@ -824,7 +824,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.6";
+const APP_VERSION="2.8.7";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1804,6 +1804,7 @@ function GanttView({start,events,bus,buFilter,onNew,onEvent,onToggle}){
 function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],bus,buMap,workBuId,setWorkBuId,onEvent,onToggle,onNewWithBu,onManageBu,onPatch,recurring=[],uid,micros=[],onMicro,lists=[],onListItem,toggleAny}){
   const [sub,setSub]=useState("planner");          // planner | day | week | month | gantt
   const [recOpen,setRecOpen]=useState(false);
+  const [buOpen,setBuOpen]=useState(false);
   const [contOpen,setContOpen]=useState(null);
   const mobileW=useMedia(MOBILE_Q);
   const [listsSide,setListsSideRaw]=useState(()=>lsGet("gp_lists_side")==="1");
@@ -1887,10 +1888,12 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
           onItem={(x)=>{setContOpen(null);onEvent(x);}} onAdd={()=>{const c=contOpen;setContOpen(null);const s=new Date(c.start);microAt(toDateKey(s),s.getHours(),s.getMinutes(),c);}} onJustDone={()=>{setContOpen(null);justDone();}}/>,document.body)}
       </div>
 
-      {plannerBus.length>1&&<div className="gp-chips" style={{marginBottom:12}}>
-        <button className={`gp-chip ${effSel==="all"?"on":""}`} onClick={()=>setSel("all")}><Icon name="layers" size={12}/> Tutti</button>
+      {bus.length>0&&<div className="gp-chips" style={{marginBottom:12}}>
+        {plannerBus.length>1&&<button className={`gp-chip ${effSel==="all"?"on":""}`} onClick={()=>setSel("all")}><Icon name="layers" size={12}/> Tutti</button>}
         {plannerBus.map((b)=>(<button key={b.id} className={`gp-chip ${effSel===b.id?"on":""}`} style={effSel===b.id?{borderColor:b.color,background:hexToRgba(b.color,0.12)}:{}} onClick={()=>setSel(b.id)}><span className="dot" style={{background:b.color}}/> {b.name}</button>))}
+        <button className="gp-chip" title="Scegli quali BU vedere nel Planner o aggiungine una" onClick={()=>setBuOpen(true)}><Icon name="settings" size={12}/> BU del Planner</button>
       </div>}
+      {buOpen&&ReactDOM.createPortal(<PlannerBuSheet bus={bus} uid={uid} onClose={()=>setBuOpen(false)} onManage={()=>{setBuOpen(false);onManageBu&&onManageBu();}}/>,document.body)}
 
       <div className="gp-workbar">
         <div className="gp-seg">{SUBS.map(([v,lbl,ic])=>(<button key={v} className={sub===v?"on":""} onClick={()=>setSub(v)}><Icon name={ic} size={14}/> <span className="hide-sm">{lbl}</span></button>))}</div>
@@ -2080,6 +2083,51 @@ function recTaskDoc(t,k,uid,buMap){
     priority:null,priorityLevel:null,prio:t.prio||null,status:"todo",
     subtasks:(t.subtasks||[]).filter(Boolean).map((x,i)=>({id:"st-"+k+"-"+i,text:x,done:false})),
     notify:t.notify!==false,start:combine(k,"09:00").toISOString(),end:combine(k,"18:00").toISOString(),recurId:t.id,recurKey:k,uid};
+}
+
+/* BU del Planner: quali mostrare (senza cancellare niente) e aggiunta veloce di una nuova */
+function PlannerBuSheet({bus,uid,onClose,onManage}){
+  const anyMarked=bus.some((b)=>b.inPlanner===true);
+  const isOn=(b)=>anyMarked?b.inPlanner===true:true;
+  const [msg,setMsg]=useState("");
+  const [name,setName]=useState("");
+  const [color,setColor]=useState(PALETTE[(bus.length+4)%PALETTE.length]);
+  const toggle=(b)=>{
+    setMsg("");
+    const on=isOn(b);
+    const onCount=bus.filter(isOn).length;
+    if(on&&onCount<=1){setMsg("Almeno una BU deve restare nel Planner.");return;}
+    const batch=db.batch();
+    bus.forEach((x)=>{const want=x.id===b.id?!on:isOn(x);if((x.inPlanner===true)!==want)batch.update(db.collection("bus").doc(x.id),{inPlanner:want});});
+    batch.commit();
+  };
+  const add=()=>{
+    const n=name.trim();if(!n)return;
+    if(bus.some((b)=>(b.name||"").trim().toLowerCase()===n.toLowerCase())){setMsg(`Esiste già una BU “${n}”.`);return;}
+    const batch=db.batch();
+    if(!anyMarked)bus.forEach((x)=>batch.update(db.collection("bus").doc(x.id),{inPlanner:true}));   // le altre restano visibili
+    batch.set(db.collection("bus").doc(),{name:n,color,inPlanner:true,uid});
+    batch.commit();setName("");setMsg(`“${n}” aggiunta al Planner.`);
+  };
+  return (
+    <div className="gp-sheet-ov" onClick={onClose}>
+      <div className="gp-sheet" style={{width:"min(480px,100%)"}} onClick={(e)=>e.stopPropagation()}>
+        <div className="gp-sheet-h"><Icon name="settings" size={17}/><span className="nm">BU del Planner</span><button className="gp-icon" onClick={onClose}><Icon name="x" size={16}/></button></div>
+        <p style={{fontSize:13,color:"#8A7A6D",margin:"8px 0 12px",lineHeight:1.5}}>Scegli quali Business Unit vedere nel Planner. Togliendone una non cancelli niente: i suoi task restano e la puoi rimettere quando vuoi.</p>
+        {bus.map((b)=>(<div key={b.id} className={`gp-toggle ${isOn(b)?"on":""}`} style={{marginBottom:8}} onClick={()=>toggle(b)}>
+          <div className="sw"/><span className="dot" style={{width:10,height:10,borderRadius:"50%",background:b.color,display:"inline-block",flexShrink:0}}/><span className="txt" style={{fontWeight:700}}>{b.name}</span>
+        </div>))}
+        {msg&&<p className="gp-nt-p" style={{color:"#C75D3A",marginTop:6}}>{msg}</p>}
+        <div className="gp-sheet-sub" style={{marginTop:14}}>Nuova BU</div>
+        <div style={{display:"flex",gap:8,marginTop:6}}>
+          <input className="gp-input" style={{flex:1}} placeholder="Es. Personale, Studio, Casa…" value={name} onChange={(e)=>{setName(e.target.value);setMsg("");}} onKeyDown={(e)=>{if(e.key==="Enter")add();}}/>
+          <button className="gp-btn solid sm" disabled={!name.trim()} onClick={add}><Icon name="plus" size={14}/> Aggiungi</button>
+        </div>
+        <div style={{marginTop:10}}><Swatches value={color} onPick={setColor}/></div>
+        <div className="gp-rec-acts"><button className="gp-btn ghost sm" style={{marginRight:"auto"}} onClick={onManage}><Icon name="edit" size={13}/> Rinomina, colori, elimina…</button><button className="gp-btn solid sm" onClick={onClose}>Fatto</button></div>
+      </div>
+    </div>
+  );
 }
 
 function RecurringSheet({items,bus,uid,onClose}){
