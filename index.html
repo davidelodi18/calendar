@@ -824,7 +824,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.7";
+const APP_VERSION="2.8.8";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1290,7 +1290,7 @@ function Scheduler({user}){
   useEffect(()=>{
     const a=db.collection("activities").where("uid","==",user.uid).onSnapshot((s)=>setActivities(s.docs.map((d)=>({id:d.id,...d.data()}))));
     const e=db.collection("events").where("uid","==",user.uid).onSnapshot((s)=>setEvents(s.docs.map((d)=>({id:d.id,...d.data()}))));
-    const b=db.collection("bus").where("uid","==",user.uid).onSnapshot((s)=>setBus(s.docs.map((d)=>({id:d.id,...d.data()}))));
+    const b=db.collection("bus").where("uid","==",user.uid).onSnapshot((s)=>setBus(s.docs.map((d)=>({id:d.id,...d.data()})).sort((x,y)=>(x.order??1e9)-(y.order??1e9))));
     const r=db.collection("reminders").where("uid","==",user.uid).onSnapshot((s)=>setReminders(s.docs.map((d)=>({id:d.id,...d.data()}))));
     const rc=db.collection("recurring").where("uid","==",user.uid).onSnapshot({includeMetadataChanges:true},(s)=>{setRecurring(s.docs.map((d)=>({id:d.id,...d.data()})));setRecLive(!s.metadata.fromCache);},()=>{});
     const ls=db.collection("lists").where("uid","==",user.uid).onSnapshot((s)=>setLists(s.docs.map((d)=>({id:d.id,...d.data()})).sort((x,y)=>(x.order||0)-(y.order||0))),()=>{});
@@ -1322,7 +1322,7 @@ function Scheduler({user}){
   const seedBus=async()=>{const b=db.batch();DEFAULT_BUS.forEach((x)=>b.set(db.collection("bus").doc(),{...x,uid:user.uid}));await b.commit();};
   const upsertActivity=async(a)=>{const p={name:a.name,color:a.color,dur:a.dur,buId:a.buId||null,uid:user.uid};a.id?await db.collection("activities").doc(a.id).set(p):await db.collection("activities").add(p);};
   const removeActivity=(id)=>db.collection("activities").doc(id).delete();
-  const upsertBu=async(x)=>{const p={name:x.name,color:x.color,inPlanner:x.inPlanner===true,uid:user.uid};x.id?await db.collection("bus").doc(x.id).set(p):await db.collection("bus").add(p);};
+  const upsertBu=async(x)=>{const p={name:x.name,color:x.color,inPlanner:x.inPlanner===true,uid:user.uid};x.id?await db.collection("bus").doc(x.id).set(p,{merge:true}):await db.collection("bus").add({...p,order:bus.length});};
   const removeBu=(id)=>db.collection("bus").doc(id).delete();
   const saveEvent=async(ev)=>{const p={activityId:ev.activityId,buId:ev.buId||null,title:ev.title,color:ev.color,note:ev.note,done:!!ev.done,inCalendar:ev.inCalendar!==false,inGantt:ev.inGantt!==false,priorityLevel:ev.priorityLevel??null,start:ev.start,end:ev.end,uid:user.uid};ev.id?await db.collection("events").doc(ev.id).set(p,{merge:true}):await db.collection("events").add(p);};
   const deleteEvent=async(id)=>{
@@ -2101,21 +2101,28 @@ function PlannerBuSheet({bus,uid,onClose,onManage}){
     bus.forEach((x)=>{const want=x.id===b.id?!on:isOn(x);if((x.inPlanner===true)!==want)batch.update(db.collection("bus").doc(x.id),{inPlanner:want});});
     batch.commit();
   };
+  // ordine delle BU: frecce su/giù, salvato su tutte (vale per Planner, calendario e Gestione)
+  const move=(i,d)=>{const j=i+d;if(j<0||j>=bus.length)return;const arr=[...bus];[arr[i],arr[j]]=[arr[j],arr[i]];
+    const batch=db.batch();arr.forEach((x,k)=>{if(x.order!==k)batch.update(db.collection("bus").doc(x.id),{order:k});});batch.commit();};
   const add=()=>{
     const n=name.trim();if(!n)return;
     if(bus.some((b)=>(b.name||"").trim().toLowerCase()===n.toLowerCase())){setMsg(`Esiste già una BU “${n}”.`);return;}
     const batch=db.batch();
     if(!anyMarked)bus.forEach((x)=>batch.update(db.collection("bus").doc(x.id),{inPlanner:true}));   // le altre restano visibili
-    batch.set(db.collection("bus").doc(),{name:n,color,inPlanner:true,uid});
+    batch.set(db.collection("bus").doc(),{name:n,color,inPlanner:true,uid,order:bus.length});
     batch.commit();setName("");setMsg(`“${n}” aggiunta al Planner.`);
   };
   return (
     <div className="gp-sheet-ov" onClick={onClose}>
       <div className="gp-sheet" style={{width:"min(480px,100%)"}} onClick={(e)=>e.stopPropagation()}>
         <div className="gp-sheet-h"><Icon name="settings" size={17}/><span className="nm">BU del Planner</span><button className="gp-icon" onClick={onClose}><Icon name="x" size={16}/></button></div>
-        <p style={{fontSize:13,color:"#8A7A6D",margin:"8px 0 12px",lineHeight:1.5}}>Scegli quali Business Unit vedere nel Planner. Togliendone una non cancelli niente: i suoi task restano e la puoi rimettere quando vuoi.</p>
-        {bus.map((b)=>(<div key={b.id} className={`gp-toggle ${isOn(b)?"on":""}`} style={{marginBottom:8}} onClick={()=>toggle(b)}>
-          <div className="sw"/><span className="dot" style={{width:10,height:10,borderRadius:"50%",background:b.color,display:"inline-block",flexShrink:0}}/><span className="txt" style={{fontWeight:700}}>{b.name}</span>
+        <p style={{fontSize:13,color:"#8A7A6D",margin:"8px 0 12px",lineHeight:1.5}}>Scegli quali Business Unit vedere nel Planner e in che ordine (frecce a destra). Togliendone una non cancelli niente: i suoi task restano e la puoi rimettere quando vuoi.</p>
+        {bus.map((b,i)=>(<div key={b.id} className={`gp-toggle ${isOn(b)?"on":""}`} style={{marginBottom:8}} onClick={()=>toggle(b)}>
+          <div className="sw"/><span className="dot" style={{width:10,height:10,borderRadius:"50%",background:b.color,display:"inline-block",flexShrink:0}}/><span className="txt" style={{fontWeight:700,flex:1}}>{b.name}</span>
+          <span style={{display:"flex",gap:4,marginLeft:"auto"}} onClick={(e)=>e.stopPropagation()}>
+            <button className="gp-icon" style={{width:30,height:30}} disabled={i===0} title="Sposta su" onClick={()=>move(i,-1)}><Icon name="up" size={14}/></button>
+            <button className="gp-icon" style={{width:30,height:30}} disabled={i===bus.length-1} title="Sposta giù" onClick={()=>move(i,1)}><Icon name="down" size={14}/></button>
+          </span>
         </div>))}
         {msg&&<p className="gp-nt-p" style={{color:"#C75D3A",marginTop:6}}>{msg}</p>}
         <div className="gp-sheet-sub" style={{marginTop:14}}>Nuova BU</div>
