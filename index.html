@@ -807,6 +807,8 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
+// un campo mancante (undefined) non deve mai bloccare un salvataggio: viene semplicemente ignorato
+try{db.settings({ignoreUndefinedProperties:true,merge:true});}catch(e){}
 // Offline: i dati restano salvati sul dispositivo e le modifiche fatte senza rete partono quando torna la connessione.
 try{db.enablePersistence({synchronizeTabs:true}).catch((e)=>console.warn("Offline non disponibile",e&&e.code));}catch(e){}
 // Senza rete Firestore non conferma le scritture finché non torna online: non lascio l'app in attesa.
@@ -824,7 +826,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.8";
+const APP_VERSION="2.8.9";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1339,8 +1341,9 @@ function Scheduler({user}){
     if(level!==undefined)patch.priorityLevel=level||null;
     return db.collection("events").doc(ev.id).update(patch);
   };
-  const submitEvent=async(d)=>{
-    const base={activityId:d.activityId,buId:d.buId||null,title:(d.title.trim()||"Senza titolo"),color:d.color,note:d.note,done:!!d.done,inCalendar:d.inCalendar!==false,inGantt:d.inGantt!==false,inPlanner:d.inPlanner!==false,priority:d.priority??null,priorityLevel:d.priorityLevel??null,prio:d.prio??null,status:d.status||(d.done?"done":"todo"),subtasks:d.subtasks||[],notify:d.notify!==false,uid:user.uid};
+  const submitEvent=async(d)=>{try{await submitEventRaw(d);}catch(e){console.error("Salvataggio",e);alert("Non sono riuscito a salvare: "+((e&&e.message)||e));}};
+  const submitEventRaw=async(d)=>{
+    const base={activityId:d.activityId??null,buId:d.buId||null,title:(d.title.trim()||"Senza titolo"),color:d.color||PALETTE[4],note:d.note||"",done:!!d.done,inCalendar:d.inCalendar!==false,inGantt:d.inGantt!==false,inPlanner:d.inPlanner!==false,priority:d.priority??null,priorityLevel:d.priorityLevel??null,prio:d.prio??null,status:d.status||(d.done?"done":"todo"),subtasks:d.subtasks||[],notify:d.notify!==false,uid:user.uid};
     const deltaDays=daysBetween(fromDateKey(d.startDate),fromDateKey(d.endDate));
     const mk=(dayKey)=>{const start=combine(dayKey,d.startTime);let end=combine(toDateKey(addDays(fromDateKey(dayKey),deltaDays)),d.endTime);if(end<=start)end=new Date(start.getTime()+30*60000);return {start:start.toISOString(),end:end.toISOString()};};
     if(d._isNew && d.repeat && d.repeat!=="none"){
