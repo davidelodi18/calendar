@@ -826,7 +826,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.8.9";
+const APP_VERSION="2.9.0";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1828,14 +1828,21 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
 
   // BU da mostrare nel Planner (scelte in Gestione → Business Unit); se nessuna è segnata, tutte
   const plannerBus=useMemo(()=>{const f=bus.filter((b)=>b.inPlanner===true);return f.length?f:bus;},[bus]);
-  const [sel,setSelRaw]=useState(()=>lsGet("gp_planner_sel")||"all");
-  const setSel=(v)=>{setSelRaw(v);lsSet("gp_planner_sel",v);};
-  const effSel=plannerBus.find((b)=>b.id===sel)?sel:(plannerBus.length===1?plannerBus[0].id:"all");
-  const workBu=effSel!=="all"?buMap[effSel]:null;
+  /* più BU insieme: tocchi una BU per aggiungerla o toglierla dalla vista; "Tutti" le mostra tutte */
+  const [selArr,setSelArrRaw]=useState(()=>{const v=lsGet("gp_planner_sel");if(!v||v==="all")return [];try{const a=JSON.parse(v);return Array.isArray(a)?a:[v];}catch(e){return [v];}});
+  const setSelArr=(a)=>{setSelArrRaw(a);lsSet("gp_planner_sel",a.length?JSON.stringify(a):"all");};
+  const selIds=selArr.filter((id)=>plannerBus.some((b)=>b.id===id));
+  const allSel=selIds.length===0||selIds.length===plannerBus.length;
+  const effSel=allSel?(plannerBus.length===1?plannerBus[0].id:"all"):(selIds.length===1?selIds[0]:"multi");
+  const effIds=new Set(allSel?plannerBus.map((b)=>b.id):selIds);
+  const setSel=(v)=>setSelArr(v==="all"?[]:[v]);
+  const toggleSel=(id)=>{const cur=allSel?[]:selIds;const n=cur.includes(id)?cur.filter((x)=>x!==id):[...cur,id];setSelArr(n.length===plannerBus.length?[]:n);};
+  const workBu=effSel!=="all"&&effSel!=="multi"?buMap[effSel]:null;
   const workColor=workBu?workBu.color:"#5B7DA8";
-  const workEvents=useMemo(()=>{const ids=new Set(plannerBus.map((b)=>b.id));return events.filter((e)=>effSel==="all"?ids.has(e.buId):e.buId===effSel);},[events,plannerBus,effSel]);
-  const workCal=useMemo(()=>{const ids=new Set(plannerBus.map((b)=>b.id));return [...workEvents.filter((e)=>e.inCalendar!==false),...blocks.filter((e)=>effSel==="all"?ids.has(e.buId):e.buId===effSel)];},[workEvents,blocks,plannerBus,effSel]);
-  const newBuId=effSel!=="all"?effSel:((plannerBus.find((b)=>b.id===workBuId)||plannerBus[0]||{}).id||null);
+  const effKey=[...effIds].sort().join("|");
+  const workEvents=useMemo(()=>events.filter((e)=>effIds.has(e.buId)),[events,effKey]);
+  const workCal=useMemo(()=>{const ids=new Set(plannerBus.map((b)=>b.id));return [...workEvents.filter((e)=>e.inCalendar!==false),...blocks.filter((e)=>effIds.has(e.buId))];},[workEvents,blocks,effKey]);
+  const newBuId=effSel!=="all"&&effSel!=="multi"?effSel:(!allSel&&selIds.includes(workBuId))?workBuId:(!allSel&&selIds.length)?selIds[0]:((plannerBus.find((b)=>b.id===workBuId)||plannerBus[0]||{}).id||null);
 
   /* i numeri in alto contano solo i task del Planner (non gli appuntamenti solo-calendario),
      con la stessa regola dell'elenco: in ritardo = non completato e scadenza prima di oggi */
@@ -1892,8 +1899,8 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
       </div>
 
       {bus.length>0&&<div className="gp-chips" style={{marginBottom:12}}>
-        {plannerBus.length>1&&<button className={`gp-chip ${effSel==="all"?"on":""}`} onClick={()=>setSel("all")}><Icon name="layers" size={12}/> Tutti</button>}
-        {plannerBus.map((b)=>(<button key={b.id} className={`gp-chip ${effSel===b.id?"on":""}`} style={effSel===b.id?{borderColor:b.color,background:hexToRgba(b.color,0.12)}:{}} onClick={()=>setSel(b.id)}><span className="dot" style={{background:b.color}}/> {b.name}</button>))}
+        {plannerBus.length>1&&<button className={`gp-chip ${allSel?"on":""}`} onClick={()=>setSel("all")}><Icon name="layers" size={12}/> Tutti</button>}
+        {plannerBus.map((b)=>{const on=!allSel&&selIds.includes(b.id);return (<button key={b.id} className={`gp-chip ${on?"on":""}`} title={on?"Tocca per toglierla dalla vista":"Tocca per aggiungerla alla vista"} style={on?{borderColor:b.color,background:hexToRgba(b.color,0.12)}:{}} onClick={()=>plannerBus.length>1?toggleSel(b.id):null}><span className="dot" style={{background:b.color}}/> {b.name}</button>);})}
         <button className="gp-chip" title="Scegli quali BU vedere nel Planner o aggiungine una" onClick={()=>setBuOpen(true)}><Icon name="settings" size={12}/> BU del Planner</button>
       </div>}
       {buOpen&&ReactDOM.createPortal(<PlannerBuSheet bus={bus} uid={uid} onClose={()=>setBuOpen(false)} onManage={()=>{setBuOpen(false);onManageBu&&onManageBu();}}/>,document.body)}
@@ -1923,7 +1930,7 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
           {lista.map((e)=>{const di=dueInfo(e.end);return (
             <button key={e.id} className={`gp-lateitem t-${di.tone}`} onClick={()=>onEvent(e)}>
               <span className="dot" style={{background:e.color||workColor}}/><span className="t">{e.title}</span>
-              <span className="d">{di.date} · {di.phrase}{e.buId&&buMap[e.buId]&&effSel==="all"?" · "+buMap[e.buId].name:""}</span>
+              <span className="d">{di.date} · {di.phrase}{e.buId&&buMap[e.buId]&&(effSel==="all"||effSel==="multi")?" · "+buMap[e.buId].name:""}</span>
             </button>);})}
         </React.Fragment>))}
       </div>}
