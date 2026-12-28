@@ -438,6 +438,7 @@
   .gp-plcard.p-media{border-left-color:#D9A441;background:#FFFCF2;border-color:#EEDCB4}
   .gp-plcard.p-bassa{border-left-color:#7E9B6E;background:#FBFDF8;border-color:#DCE7D2}
   .gp-plcard.p-none{border-left-color:#C9B9A4}
+  .gp-plbu{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;border-radius:7px;padding:3px 8px;white-space:nowrap}
   .gp-plcard.dragging{opacity:.35}
   /* gruppi di priorità */
   .gp-plgroup{margin:0 0 18px}
@@ -826,7 +827,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 /* ================= APP INSTALLABILE + NOTIFICHE PUSH ================= */
 const VAPID_KEY="BBsTB5it-7qRX54uHdjDE__7hoaggX3H4QfPrw0Ene3f4X4p0Lv5ASPrS_1NYb8O9DATS0glIY4nQpEVE7Iy8YM"; // chiave pubblica web push (Firebase → Cloud Messaging)
 /* ---- versione e aggiornamento ---- */
-const APP_VERSION="2.9.0";
+const APP_VERSION="2.9.1";
 async function fetchRemoteVersion(){
   try{const t=await (await fetch("./index.html?nocache="+Date.now(),{cache:"no-store"})).text();const m=t.match(/const APP_VERSION="([^"]+)"/);return m?m[1]:null;}catch(e){return null;}
 }
@@ -1939,7 +1940,7 @@ function WorkView({events,blocks=[],blocksByTask={},onPlan,onDropItem,agenda=[],
         <div className="gp-panel"><div className="gp-empty">Non hai ancora Business Unit. Creane una (es. “Lavoro”, “Pro Loco”) per popolare il Planner.<br/><button className="gp-btn ghost sm" style={{marginTop:12}} onClick={onManageBu}><Icon name="settings" size={14}/> Gestisci Business Unit</button></div></div>
       ) : (<>
         {sub==="planner" &&
-          <PlannerView events={workEvents.filter(showInPlanner)} color={workColor} onEvent={onEvent} onPatch={onPatch} onPlan={onPlan} blocksByTask={blocksByTask} onNew={()=>onNewWithBu(toDateKey(new Date()),9,0,newBuId,60,{plannerOnly:true})}/>}
+          <PlannerView events={workEvents.filter(showInPlanner)} color={workColor} buMap={buMap} tintBu={plannerBus.length>1&&(effSel==="all"||effSel==="multi")} onEvent={onEvent} onPatch={onPatch} onPlan={onPlan} blocksByTask={blocksByTask} onNew={()=>onNewWithBu(toDateKey(new Date()),9,0,newBuId,60,{plannerOnly:true})}/>}
         {sub==="month" &&
           <div className="gp-panel gp-month gp-fill"><MonthView cursor={cursor} events={workCal} buMap={buMap} onDay={(k)=>onNewWithBu(k,9,0,newBuId,60)} onEvent={onEvent}/></div>}
         {(sub==="week"||sub==="day") &&
@@ -2294,7 +2295,7 @@ function Masonry({items,dropAt=null,dropEl=null,zone,minW=320,gap=12}){
   );
 }
 
-function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}){
+function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={},buMap={},tintBu=false}){
   // gruppi di priorità chiusi (vale per questo dispositivo)
   const [foldG,setFoldG]=useState(()=>{try{return JSON.parse(lsGet("gp_pl_foldg")||"[]");}catch(e){return [];}});
   const toggleG=(k)=>setFoldG((f)=>{const n=f.includes(k)?f.filter((x)=>x!==k):[...f,k];lsSet("gp_pl_foldg",JSON.stringify(n));return n;});
@@ -2378,7 +2379,7 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
 
   const card=(ev,gk,i)=>(
     <div key={ev.id} data-plid={ev.id} data-plgroup={gk} data-plindex={i}>
-      <PlannerCard ev={ev} pk={gk} color={color} onEvent={onEvent} onPatch={onPatch} onPlan={onPlan} blocks={blocksByTask[ev.id]}
+      <PlannerCard ev={ev} pk={gk} color={color} bu={tintBu?buMap[ev.buId]:null} onEvent={onEvent} onPatch={onPatch} onPlan={onPlan} blocks={blocksByTask[ev.id]}
         dragging={!!drag&&drag.id===ev.id} onGrip={(e)=>startDrag(ev,e)}/>
     </div>
   );
@@ -2419,7 +2420,7 @@ function PlannerView({events,color,onEvent,onPatch,onNew,onPlan,blocksByTask={}}
         })}
         {done.length>0&&<>
           <button className="gp-pldone-tog" onClick={()=>setShowDone((s)=>!s)}><Icon name={showDone?"down":"right"} size={14}/> Completati ({done.length})</button>
-          {showDone&&<Masonry items={done.map((ev)=>({key:ev.id,node:<PlannerCard ev={ev} pk={prioKey(ev)} color={color} onEvent={onEvent} onPatch={onPatch} blocks={blocksByTask[ev.id]}/>}))}/>}
+          {showDone&&<Masonry items={done.map((ev)=>({key:ev.id,node:<PlannerCard ev={ev} pk={prioKey(ev)} color={color} bu={tintBu?buMap[ev.buId]:null} onEvent={onEvent} onPatch={onPatch} blocks={blocksByTask[ev.id]}/>}))}/>}
         </>}
       </>)}
       {drag&&ReactDOM.createPortal(
@@ -2463,7 +2464,7 @@ function useSubReorder(list,onReorder){
   return {box,shown,grip,draggingId:drag&&drag.id};
 }
 
-function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}){
+function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks,bu}){
   const [adding,setAdding]=useState(false);
   const [txt,setTxt]=useState("");
   const [editSubId,setEditSubId]=useState(null);
@@ -2491,7 +2492,8 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
   const sr=useSubReorder(subs,(next)=>onPatch(ev.id,{subtasks:next}));
   const folded=ev.plFolded===true;
   return (
-    <div className={`gp-plcard st-${st} p-${pk||"none"} ${dragging?"dragging":""} ${folded?"folded":""}`}>
+    <div className={`gp-plcard st-${st} p-${pk||"none"} ${dragging?"dragging":""} ${folded?"folded":""}`}
+      style={bu?{borderLeftColor:bu.color,background:`linear-gradient(${hexToRgba(bu.color,0.14)},${hexToRgba(bu.color,0.14)}),#FFFDF8`,borderColor:hexToRgba(bu.color,0.5),borderLeftWidth:7}:undefined}>
       <div className="gp-plhead">
         <button className="gp-plfold" title={folded?"Apri il riquadro":"Chiudi il riquadro"} onClick={()=>onPatch(ev.id,{plFolded:!folded})}><Icon name={folded?"right":"down"} size={15}/></button>
         {onGrip&&<button className="gp-plgrip" title="Trascina per spostare" onPointerDown={onGrip}><Icon name="move" size={15}/></button>}
@@ -2501,6 +2503,7 @@ function PlannerCard({ev,pk,color,onEvent,onPatch,dragging,onGrip,onPlan,blocks}
       </div>
       {!folded&&<>
       <div className="gp-plmeta">
+        {bu&&<span className="gp-plbu" style={{color:bu.color,background:hexToRgba(bu.color,0.14)}}><span style={{width:7,height:7,borderRadius:"50%",background:bu.color,display:"inline-block"}}/>{bu.name}</span>}
         <button className={`gp-plprio p-${ev.prio||"none"}`} onClick={setPrio} title="Tocca per cambiare priorità"><Icon name="flag" size={11}/>{ev.prio?{alta:"Alta",media:"Media",bassa:"Bassa"}[ev.prio]:"Priorità"}</button>
         <span className={`gp-pldue d-${di.tone}`}><Icon name="calendar" size={11}/>{di.date} · {di.phrase}</span>
         {(onPlan||(blocks&&blocks.length>0))&&<button className={`gp-plplan ${blocks&&blocks.length?"":"none"}`} onClick={()=>onPlan&&onPlan(ev)} title="Pianifica una sessione di lavoro nel calendario"><Icon name="calendar" size={11}/>{blocks&&blocks.length?`${fmtDur(blockMinutes(blocks))} pianificate`:"Pianifica"}</button>}
